@@ -23,24 +23,16 @@ def list_trials(phase: str | None = None, status: str | None = None, condition_i
                      "AND x.condition_id = :condition_id)")
         params["condition_id"] = condition_id
     if q:
-        # EXISTS only decides which trials match; the conditions and drugs columns
-        # below still list every condition and drug of a matching trial.
-        where.append("""(t.nct_number LIKE :q OR c.name LIKE :q
-            OR EXISTS (SELECT 1 FROM trial_conditions xc
-                       JOIN conditions xco ON xco.condition_id = xc.condition_id
-                       WHERE xc.nct_number = t.nct_number AND xco.condition_name LIKE :q)
-            OR EXISTS (SELECT 1 FROM trial_drugs xd
-                       JOIN drugs xdr ON xdr.drug_id = xd.drug_id
-                       WHERE xd.nct_number = t.nct_number
-                         AND (xdr.active_ingredient LIKE :q OR xdr.brand_name LIKE :q)))""")
+        where.append("(t.nct_number LIKE :q OR c.name LIKE :q OR co.condition_name LIKE :q "
+                     "OR d.active_ingredient LIKE :q OR d.brand_name LIKE :q)")
         params["q"] = f"%{q}%"
     return rows(db, f"""
         SELECT t.nct_number, t.phase, t.status, t.enrollment, t.start_date, t.completion_date,
                c.company_id, c.name AS company_name, s.ticker,
                GROUP_CONCAT(DISTINCT co.condition_name ORDER BY co.condition_name SEPARATOR '; ') AS conditions,
                GROUP_CONCAT(DISTINCT COALESCE(d.brand_name, d.active_ingredient) SEPARATOR '; ') AS drugs,
-               lr.event_id AS readout_event_id,
-               lr.outcome  AS readout_outcome
+               MAX(e.event_id) AS readout_event_id,
+               MAX(e.outcome)  AS readout_outcome
         FROM trials t
         JOIN companies c              ON c.company_id = t.company_id
         LEFT JOIN securities s        ON s.company_id = c.company_id
@@ -48,16 +40,9 @@ def list_trials(phase: str | None = None, status: str | None = None, condition_i
         LEFT JOIN conditions co       ON co.condition_id = tc.condition_id
         LEFT JOIN trial_drugs td      ON td.nct_number = t.nct_number
         LEFT JOIN drugs d             ON d.drug_id = td.drug_id
-        -- Latest readout per trial, so its event_id and outcome come from the same event.
-        LEFT JOIN (
-            SELECT nct_number, event_id, outcome,
-                   ROW_NUMBER() OVER (PARTITION BY nct_number
-                                      ORDER BY event_timestamp DESC, event_id DESC) AS rn
-            FROM events
-            WHERE nct_number IS NOT NULL AND event_type = 'trial_readout'
-        ) lr                          ON lr.nct_number = t.nct_number AND lr.rn = 1
+        LEFT JOIN events e            ON e.nct_number = t.nct_number
         {"WHERE " + " AND ".join(where) if where else ""}
-        GROUP BY t.nct_number, c.company_id, s.ticker, lr.event_id, lr.outcome
+        GROUP BY t.nct_number, c.company_id, s.ticker
         ORDER BY t.start_date DESC""", **params)
 
 
