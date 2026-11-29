@@ -405,7 +405,9 @@ ORDER BY e.event_type, news_timing;
 -- graded: no
 --
 -- Uses a derived table of readouts per trial, so trials without a
--- readout still count toward the totals.
+-- readout still count toward the trial and company totals. Only
+-- diseases with at least one readout are shown (top 20): real data
+-- has 1,000+ conditions, most with no readouts.
 -- -------------------------------------------------------------
 SELECT co.condition_name,
        COUNT(DISTINCT t.nct_number)                AS trials,
@@ -423,4 +425,6 @@ LEFT JOIN (
     WHERE e.event_type = 'trial_readout'
 ) rd ON rd.nct_number = t.nct_number
 GROUP BY co.condition_id, co.condition_name
-ORDER BY trials DESC, readouts DESC;
+HAVING COUNT(rd.event_id) > 0
+ORDER BY readouts DESC, trials DESC
+LIMIT 20;
