@@ -99,35 +99,38 @@ ORDER BY avg_move_size_pct DESC;
 
 -- -------------------------------------------------------------
 -- QUERY 3
--- title: Fewer drugs, bigger swings?
--- question: Do companies with fewer drugs swing harder?
+-- title: Fewer approved drugs, bigger swings?
+-- question: Do companies with fewer approved drugs swing harder?
 -- graded: yes
 --
--- A subquery counts each company's drugs (through its trials),
--- then compares that to how big its stock moves were.
+-- A subquery counts each company's FDA-approved drugs (from
+-- fda_actions), then compares that to how big its stock moves were.
+-- Drugs that only appear in trials aren't counted: real trials also
+-- list placebos, comparators and other companies' drugs. Companies
+-- with no approvals show 0 (LEFT JOIN) instead of disappearing.
 -- -------------------------------------------------------------
 SELECT
   c.name                                       AS company,
-  drug_counts.drugs,
+  COALESCE(approved.drugs, 0)                  AS approved_drugs,
   COUNT(er.event_id)                           AS events,
   ROUND(AVG(ABS(er.abnormal_return)) * 100, 2) AS avg_move_size_pct
 FROM companies c
-JOIN (
-  SELECT t.company_id, COUNT(DISTINCT td.drug_id) AS drugs
-  FROM trials t
-  JOIN trial_drugs td ON td.nct_number = t.nct_number
-  GROUP BY t.company_id
-) AS drug_counts         ON drug_counts.company_id = c.company_id
-JOIN event_returns er    ON er.company_id          = c.company_id
+LEFT JOIN (
+  SELECT company_id, COUNT(DISTINCT drug_id) AS drugs
+  FROM fda_actions
+  GROUP BY company_id
+) AS approved            ON approved.company_id = c.company_id
+JOIN event_returns er    ON er.company_id       = c.company_id
 WHERE er.abnormal_return IS NOT NULL
-GROUP BY c.company_id, c.name, drug_counts.drugs
-ORDER BY drug_counts.drugs, avg_move_size_pct DESC;
+GROUP BY c.company_id, c.name, approved.drugs
+ORDER BY approved_drugs, avg_move_size_pct DESC;
 
 -- Expected with test data:
---   company            drugs  events  avg_move_size_pct
---   Beta Therapeutics      1       1              44.02
---   Acme Bio               1       1               9.98
---   Gamma Pharma           3       3               3.10
+--   company            approved_drugs  events  avg_move_size_pct
+--   Beta Therapeutics               0       1              44.02
+--   Acme Bio                        1       1               9.98
+--   Gamma Pharma                    2       3               3.10
+-- (Gamma's GX-204 is only in a trial, so it isn't counted.)
 
 
 -- -------------------------------------------------------------

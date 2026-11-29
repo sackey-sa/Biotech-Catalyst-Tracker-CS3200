@@ -83,13 +83,13 @@ FROM (
 
   UNION ALL
 
-  -- 8. Query 3: Gamma Pharma has 3 drugs
-  SELECT 'Query 3: Gamma Pharma has 3 drugs',
-         '3',
-         CAST(COUNT(DISTINCT td.drug_id) AS CHAR)
-  FROM trials t
-  JOIN trial_drugs td ON td.nct_number = t.nct_number
-  WHERE t.company_id = 3
+  -- 8. Query 3: Gamma Pharma has 2 approved drugs (Gammanib, Gammavir).
+  --    GX-204 is only in a trial, so it must not be counted.
+  SELECT 'Query 3: Gamma Pharma has 2 approved drugs',
+         '2',
+         CAST(COUNT(DISTINCT drug_id) AS CHAR)
+  FROM fda_actions
+  WHERE company_id = 3
 
   UNION ALL
 
@@ -114,6 +114,22 @@ FROM (
     WHERE s.ticker = 'XBI'
   )
 
+  UNION ALL
+
+  -- 11. Query 3: a company with no approvals shows 0, not missing.
+  --     Beta's rejection came from a press release, so Beta has no
+  --     fda_actions rows.
+  SELECT 'Query 3: Beta Therapeutics has 0 approved drugs',
+         '0',
+         CAST(COALESCE(approved.drugs, 0) AS CHAR)
+  FROM companies c
+  LEFT JOIN (
+    SELECT company_id, COUNT(DISTINCT drug_id) AS drugs
+    FROM fda_actions
+    GROUP BY company_id
+  ) AS approved ON approved.company_id = c.company_id
+  WHERE c.company_id = 2
+
 ) AS checks;
 
--- Expected: ten rows, all PASS.
+-- Expected: eleven rows, all PASS.
