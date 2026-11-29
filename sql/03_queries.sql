@@ -139,25 +139,39 @@ ORDER BY approved_drugs, avg_move_size_pct DESC;
 -- question: How do stock moves differ by trial phase?
 -- graded: yes
 --
--- Trial results link to their trial directly. FDA approvals reach
--- their trial through the drug: events -> fda_actions -> drugs ->
--- trial_drugs -> trials. DISTINCT keeps each event counted once
--- per phase, even if a drug was in several trials.
+-- Each event is counted once, under one phase:
+--   * Trial results use their own trial's phase.
+--   * FDA decisions use the drug's highest phase before approval:
+--     events -> fda_actions -> drugs -> trial_drugs -> trials, keeping
+--     Phase 1-3 trials (Phase 4 comes after approval) that started on
+--     or before the decision. A drug goes through every phase, so
+--     without this an approval would be counted under each of them.
+--     MAX works because the phase names sort in order (PHASE1 <
+--     PHASE1/PHASE2 < PHASE2 < PHASE2/PHASE3 < PHASE3).
 -- -------------------------------------------------------------
 SELECT
   phase,
   COUNT(*)                                  AS events,
   ROUND(AVG(ABS(abnormal_return)) * 100, 2) AS avg_move_size_pct
 FROM (
-  SELECT DISTINCT
-    er.event_id,
-    t.phase,
-    er.abnormal_return
+  -- Trial results: the trial's own phase
+  SELECT er.event_id, t.phase, er.abnormal_return
   FROM event_returns er
-  LEFT JOIN fda_actions fa ON fa.fda_action_id = er.fda_action_id
-  LEFT JOIN trial_drugs td ON td.drug_id       = fa.drug_id
-  JOIN trials t            ON t.nct_number     = COALESCE(er.nct_number, td.nct_number)
+  JOIN trials t ON t.nct_number = er.nct_number
   WHERE er.abnormal_return IS NOT NULL
+
+  UNION ALL
+
+  -- FDA decisions: the drug's highest phase before the decision
+  SELECT er.event_id, MAX(t.phase), er.abnormal_return
+  FROM event_returns er
+  JOIN fda_actions fa ON fa.fda_action_id = er.fda_action_id
+  JOIN trial_drugs td ON td.drug_id       = fa.drug_id
+  JOIN trials t       ON t.nct_number     = td.nct_number
+  WHERE er.abnormal_return IS NOT NULL
+    AND t.phase IN ('PHASE1', 'PHASE1/PHASE2', 'PHASE2', 'PHASE2/PHASE3', 'PHASE3')
+    AND (t.start_date IS NULL OR t.start_date <= fa.action_date)
+  GROUP BY er.event_id, er.abnormal_return
 ) AS event_phases
 GROUP BY phase
 ORDER BY phase;

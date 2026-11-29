@@ -84,7 +84,7 @@ Run them **in Workbench**, in this order: **01 → 02 → 03 → 04**. Open a fi
 **Running the tests:**
 
 1. Make a Test DB (below).
-2. Run `sql/04_tests.sql`. All 11 rows must say **PASS**.
+2. Run `sql/04_tests.sql`. All 12 rows must say **PASS**.
 
 Queries 7 and 10 in `03_queries.sql` also use the backend's `event_windows` view, so on a
 Test DB run `setup_views` (see [Demo DB](#databases), step 4, first command only) before running

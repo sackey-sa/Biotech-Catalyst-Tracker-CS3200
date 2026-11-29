@@ -90,7 +90,10 @@ INSERT IGNORE INTO trials (nct_number, company_id, phase, status, enrollment, st
   ('NCT00000002', 2, 'PHASE3', 'COMPLETED', 900, '2020-06-01', '2023-06-30'),
   ('NCT00000003', 3, 'PHASE3', 'COMPLETED', 750, '2020-09-01', '2023-08-31'),
   ('NCT00000004', 3, 'PHASE2', 'COMPLETED', 220, '2022-02-01', '2024-01-31'),
-  ('NCT00000005', 3, 'PHASE3', 'COMPLETED', 500, '2021-03-01', '2023-10-31');
+  ('NCT00000005', 3, 'PHASE3', 'COMPLETED', 500, '2021-03-01', '2023-10-31'),
+  -- Acmezumab's earlier Phase 1 trial: an approved drug goes through several
+  -- phases, so Query 4 must still count Acme's approval once, under PHASE3.
+  ('NCT00000006', 1, 'PHASE1', 'COMPLETED',  40, '2018-05-01', '2019-12-31');
 
 INSERT IGNORE INTO trial_conditions (nct_number, condition_id) VALUES
   ('NCT00000001', 1),
@@ -104,7 +107,8 @@ INSERT IGNORE INTO trial_drugs (nct_number, drug_id) VALUES
   ('NCT00000002', 2),
   ('NCT00000003', 3),
   ('NCT00000004', 4),
-  ('NCT00000005', 5);
+  ('NCT00000005', 5),
+  ('NCT00000006', 1);
 
 
 -- -------------------------------------------------------------

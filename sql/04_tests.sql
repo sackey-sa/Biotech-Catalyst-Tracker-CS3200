@@ -130,6 +130,26 @@ FROM (
   ) AS approved ON approved.company_id = c.company_id
   WHERE c.company_id = 2
 
+  UNION ALL
+
+  -- 12. Query 4: Acmezumab was tested in Phase 1 and Phase 3 before its
+  --     approval (event 1). The approval must be counted once, under
+  --     its highest pre-approval phase.
+  SELECT 'Query 4: Acme approval counted once, under PHASE3',
+         '1 PHASE3',
+         CONCAT(COUNT(*), ' ', MAX(phase))
+  FROM (
+    SELECT er.event_id, MAX(t.phase) AS phase
+    FROM event_returns er
+    JOIN fda_actions fa ON fa.fda_action_id = er.fda_action_id
+    JOIN trial_drugs td ON td.drug_id       = fa.drug_id
+    JOIN trials t       ON t.nct_number     = td.nct_number
+    WHERE er.event_id = 1
+      AND t.phase IN ('PHASE1', 'PHASE1/PHASE2', 'PHASE2', 'PHASE2/PHASE3', 'PHASE3')
+      AND (t.start_date IS NULL OR t.start_date <= fa.action_date)
+    GROUP BY er.event_id
+  ) AS acme_approval
+
 ) AS checks;
 
--- Expected: eleven rows, all PASS.
+-- Expected: twelve rows, all PASS.
