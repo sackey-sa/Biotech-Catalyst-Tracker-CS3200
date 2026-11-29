@@ -17,6 +17,7 @@ export default function Dashboard() {
   const find = (o: string) => by_outcome.find((r) => r.outcome === o)
   const approved = find('approved')
   const negative = find('negative')
+  const rejected = find('rejected')
 
   return (
     <>
@@ -42,12 +43,22 @@ export default function Dashboard() {
           tone={approved?.avg_abnormal_1d && approved.avg_abnormal_1d < 0 ? 'neg' : 'pos'}
           hint={approved ? `vs XBI · ${approved.events} approvals` : 'no approvals yet'}
         />
-        <Stat
-          label="Avg move vs XBI, failed trial"
-          value={pct(negative?.avg_abnormal_1d)}
-          tone="neg"
-          hint={negative ? `vs XBI · ${negative.events} readouts` : 'no negative readouts yet'}
-        />
+        {/* Failed trials once readouts are loaded; until then, FDA rejections. */}
+        {negative || !rejected ? (
+          <Stat
+            label="Avg move vs XBI, failed trial"
+            value={pct(negative?.avg_abnormal_1d)}
+            tone="neg"
+            hint={negative ? `vs XBI · ${negative.events} readouts` : 'no negative readouts yet'}
+          />
+        ) : (
+          <Stat
+            label="Avg move vs XBI, FDA rejection"
+            value={pct(rejected.avg_abnormal_1d)}
+            tone="neg"
+            hint={`vs XBI · ${rejected.events} rejections`}
+          />
+        )}
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-5">

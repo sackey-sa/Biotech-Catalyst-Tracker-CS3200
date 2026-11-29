@@ -40,8 +40,14 @@ def _drug(app: dict) -> dict:
 
 
 def applications_by_sponsor_prefix(prefix: str) -> list[dict]:
-    """Original applications whose sponsor name starts with `prefix` (case-insensitive)."""
-    search = f"sponsor_name:{prefix.upper().replace(' ', '?')}*"
+    """Original applications whose sponsor name starts with the first word of `prefix`.
+
+    openFDA rejects a wildcard search that spans words ("UNITED?THERAP*" -> 400 Bad Request),
+    so we search on the first word only. The caller (loaders/fda.py) then keeps sponsors whose
+    leading words equal all of the prefix's words, which drops e.g. "UNITED GUARDIAN".
+    """
+    first_word = prefix.split()[0].upper()
+    search = f"sponsor_name:{first_word}*"
     out, skip = [], 0
     while True:
         data = _client.get("drug/drugsfda.json", {"search": search, "limit": _PAGE, "skip": skip},
