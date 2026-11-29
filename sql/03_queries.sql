@@ -148,6 +148,13 @@ ORDER BY approved_drugs, avg_move_size_pct DESC;
 --     without this an approval would be counted under each of them.
 --     MAX works because the phase names sort in order (PHASE1 <
 --     PHASE1/PHASE2 < PHASE2 < PHASE2/PHASE3 < PHASE3).
+--
+-- Limitation: an approval only counts if its drug can be matched to a
+-- trial. openFDA and ClinicalTrials.gov often name the same drug
+-- differently (a brand name like JOURNAVX vs. a chemical name or a
+-- development code like VX-548), so they end up as separate drug rows
+-- and some approvals have no phase. On the real data so far, 4 of the
+-- 11 approvals match a trial.
 -- -------------------------------------------------------------
 SELECT
   phase,
