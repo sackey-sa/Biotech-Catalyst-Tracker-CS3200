@@ -362,6 +362,10 @@ ORDER BY abnormal_5d_pct DESC;
 -- runs from the second Sunday of March at 07:00 UTC to the first Sunday
 -- of November at 06:00 UTC. Worked out here because MySQL often has no
 -- time zone tables, so CONVERT_TZ(..., 'America/New_York') returns NULL.
+--
+-- Events whose time *is* the filing's acceptance time are skipped:
+-- the pipeline dates FDA approvals by that day's 8-K, so their lag is
+-- 0 by definition. What's left are events timed from a press release.
 -- -------------------------------------------------------------
 SELECT e.event_type,
        CASE WHEN TIME(ny.ny_time) >= '16:00:00' THEN 'after close' ELSE 'before/during market' END AS news_timing,
@@ -389,6 +393,7 @@ JOIN (
   ) AS d
 ) AS ny ON ny.event_id = e.event_id
 WHERE f.acceptance_timestamp IS NOT NULL
+  AND e.event_timestamp <> f.acceptance_timestamp
 GROUP BY e.event_type, news_timing
 ORDER BY e.event_type, news_timing;
 
