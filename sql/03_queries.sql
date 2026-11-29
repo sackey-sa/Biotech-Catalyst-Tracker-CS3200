@@ -345,7 +345,8 @@ LIMIT 10;
 --
 -- The correlated subquery counts trials that started before the
 -- decision and had not completed by then. 5-day returns come from
--- the backend's event_windows view.
+-- the backend's event_windows view. Approvals without prices (e.g. a
+-- company not yet listed in the US at the time) are skipped.
 -- -------------------------------------------------------------
 SELECT c.name                                       AS company,
        s.ticker,
@@ -367,6 +368,7 @@ JOIN drugs d              ON d.drug_id = fa.drug_id
 JOIN event_returns r      ON r.event_id = e.event_id
 LEFT JOIN event_windows w ON w.event_id = e.event_id
 WHERE e.outcome = 'approved'
+  AND r.abnormal_return IS NOT NULL
 ORDER BY abnormal_5d_pct DESC;
 
 
