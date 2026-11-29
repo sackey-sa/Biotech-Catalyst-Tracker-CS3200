@@ -73,6 +73,16 @@ export function statusLabel(s: string | null | undefined): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+/** FDA rejection letters (CRLs) aren't linked to fda_actions; their PDF URL is the only record.
+ *  "…/CRL_BLA761303_20250730.pdf" or "…/761355_2024_Orig1s000OtherActionLtrs.pdf" -> "BLA 761303" / "761355". */
+export function crlApplication(sourceUrl: string | null | undefined): string | null {
+  if (!sourceUrl || !sourceUrl.includes('download.open.fda.gov/crl/')) return null
+  const file = sourceUrl.split('/').pop() ?? ''
+  const m = file.match(/(NDA|BLA)\s?(\d{6})/i) ?? file.match(/^(\d{6})_/)
+  if (!m) return null
+  return m.length > 2 && m[2] ? `${m[1].toUpperCase()} ${m[2]}` : m[1]
+}
+
 // Demo rows use reserved-looking identifiers (see backend/seed_demo.py); don't link those to real sites.
 export const isDemoCik = (cik: string | null | undefined) => !!cik && cik.startsWith('999999')
 export const isDemoNct = (nct: string | null | undefined) => !!nct && nct.startsWith('NCT99')

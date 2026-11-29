@@ -251,15 +251,15 @@ ORDER BY ABS(er.abnormal_return) DESC;
 SELECT r.event_type,
        r.outcome,
        COUNT(*)                                  AS events,
-       ROUND(AVG(r.stock_return) * 100, 2)       AS avg_stock_move_1d_pct,
-       ROUND(AVG(r.abnormal_return) * 100, 2)    AS avg_abnormal_1d_pct,
+       ROUND(AVG(r.stock_return) * 100, 2)       AS avg_stock_move_window_pct,
+       ROUND(AVG(r.abnormal_return) * 100, 2)    AS avg_abnormal_window_pct,
        ROUND(AVG(w.abnormal_return_5d) * 100, 2) AS avg_abnormal_5d_pct,
-       ROUND(MIN(r.abnormal_return) * 100, 2)    AS worst_1d_pct,
-       ROUND(MAX(r.abnormal_return) * 100, 2)    AS best_1d_pct
+       ROUND(MIN(r.abnormal_return) * 100, 2)    AS worst_window_pct,
+       ROUND(MAX(r.abnormal_return) * 100, 2)    AS best_window_pct
 FROM event_returns r
 LEFT JOIN event_windows w ON w.event_id = r.event_id
 GROUP BY r.event_type, r.outcome
-ORDER BY r.event_type, avg_abnormal_1d_pct DESC;
+ORDER BY r.event_type, avg_abnormal_window_pct DESC;
 
 
 -- -------------------------------------------------------------
