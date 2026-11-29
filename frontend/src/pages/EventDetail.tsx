@@ -5,7 +5,7 @@ import { ReactionChart } from '../components/charts'
 import { Badge, Card, Empty, ErrorBox, ExternalLink, Loading, OutcomeBadge, PageHeader, Stat, TextLink, TypeBadge } from '../components/ui'
 import { api } from '../lib/api'
 import {
-  clinicalTrialsUrl, day, edgarFilingUrl, EVENT_TYPE_LABEL, marketTime, num, pct, phaseLabel, statusLabel,
+  clinicalTrialsUrl, day, edgarFilingUrl, marketTime, num, pct, phaseLabel, statusLabel,
 } from '../lib/format'
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -25,6 +25,9 @@ export default function EventDetail() {
   if (error) return <ErrorBox error={error} />
 
   const { event: e, trial, fda_action: fda, filing, price_window } = data
+  // FDA decisions have no time of day, so they're measured over 2 trading days (see sql/02_calculations.sql).
+  const windowLabel = e.window_days === 2 ? '2 days' : 'day 1'
+  const windowHint = e.window_days === 2 ? 'decision day + next trading day' : undefined
   const tone = (x: number | null) => (x === null ? undefined : x >= 0 ? 'pos' : 'neg') as 'pos' | 'neg' | undefined
   const headline = e.event_type === 'fda_decision'
     ? `FDA ${e.outcome === 'approved' ? 'approves' : 'rejects'} ${e.fda_drug ?? 'drug'}`
@@ -41,22 +44,27 @@ export default function EventDetail() {
           <span className="flex flex-wrap items-center gap-2">
             <TypeBadge type={e.event_type} />
             <OutcomeBadge outcome={e.outcome} />
-            <span>News {marketTime(e.event_timestamp)} · traded on {day(e.trading_day)}</span>
+            {fda && !e.accession_number ? (
+              // openFDA gives only a date; the stored 16:00 timestamp is a placeholder, not a real time.
+              <span>Decision dated {day(fda.action_date)} (time not published) · measured {day(e.trading_day)} and the next trading day</span>
+            ) : (
+              <span>News {marketTime(e.event_timestamp)} · traded on {day(e.trading_day)}{e.window_days === 2 && ' and the next trading day'}</span>
+            )}
           </span>
         }
         actions={<TextLink to={`/companies/${e.company_id}`}>Company profile →</TextLink>}
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label={`${e.ticker ?? 'Stock'} return, day 1`} value={pct(e.stock_return_1d)} tone={tone(e.stock_return_1d)} />
-        <Stat label="XBI return, day 1" value={pct(e.xbi_return_1d)} hint="the biotech sector that day" />
-        <Stat label="Abnormal return, day 1" value={pct(e.abnormal_return_1d)} tone={tone(e.abnormal_return_1d)} hint="stock − XBI" />
+        <Stat label={`${e.ticker ?? 'Stock'} return, ${windowLabel}`} value={pct(e.stock_return_1d)} tone={tone(e.stock_return_1d)} hint={windowHint} />
+        <Stat label={`XBI return, ${windowLabel}`} value={pct(e.xbi_return_1d)} hint="the biotech sector over the same days" />
+        <Stat label={`Abnormal return, ${windowLabel}`} value={pct(e.abnormal_return_1d)} tone={tone(e.abnormal_return_1d)} hint="stock − XBI" />
         <Stat label="Abnormal return, 5 days" value={pct(e.abnormal_return_5d)} tone={tone(e.abnormal_return_5d)} hint="through day +4" />
       </div>
 
       <Card
         className="mt-6"
-        title={`${e.ticker ?? 'Stock'} vs XBI around the ${EVENT_TYPE_LABEL[e.event_type].toLowerCase()}`}
+        title={`${e.ticker ?? 'Stock'} vs XBI around the ${e.event_type === 'fda_decision' ? 'FDA decision' : 'trial readout'}`}
         subtitle="Both rebased to 100 at the close before the news (day −1). The shaded area is after the news."
       >
         {price_window.length ? <ReactionChart data={price_window} ticker={e.ticker ?? 'Stock'} /> : <Empty>No price data around this date.</Empty>}

@@ -19,6 +19,7 @@ EVENT_LIST_SQL = """
            r.stock_return    AS stock_return_1d,
            r.xbi_return      AS xbi_return_1d,
            r.abnormal_return AS abnormal_return_1d,
+           r.window_days,
            w.stock_return_5d, w.abnormal_return_5d
     FROM events e
     JOIN companies c          ON c.company_id = e.company_id

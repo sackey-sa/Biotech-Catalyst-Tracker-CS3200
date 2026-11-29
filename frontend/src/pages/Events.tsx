@@ -71,8 +71,8 @@ export default function Events() {
             options={[
               { value: 'date:desc', label: 'Newest first' },
               { value: 'date:asc', label: 'Oldest first' },
-              { value: 'abnormal_1d:desc', label: 'Best day-1 vs XBI' },
-              { value: 'abnormal_1d:asc', label: 'Worst day-1 vs XBI' },
+              { value: 'abnormal_1d:desc', label: 'Best vs XBI (event window)' },
+              { value: 'abnormal_1d:asc', label: 'Worst vs XBI (event window)' },
               { value: 'abnormal_5d:desc', label: 'Best 5-day vs XBI' },
               { value: 'abnormal_5d:asc', label: 'Worst 5-day vs XBI' },
             ]} />
@@ -96,8 +96,8 @@ export default function Events() {
 
       <div className="mb-4 grid grid-cols-3 gap-3">
         <Stat label="Matching events" value={list.length} />
-        <Stat label="Avg day-1 vs XBI" value={pct(avg)} tone={avg === null ? undefined : avg >= 0 ? 'pos' : 'neg'} />
-        <Stat label="Beat XBI on day 1" value={withReturns.length ? `${up} of ${withReturns.length}` : '—'} />
+        <Stat label="Avg vs XBI, event window" value={pct(avg)} tone={avg === null ? undefined : avg >= 0 ? 'pos' : 'neg'} />
+        <Stat label="Beat XBI over the window" value={withReturns.length ? `${up} of ${withReturns.length}` : '—'} />
       </div>
 
       <Card flush>

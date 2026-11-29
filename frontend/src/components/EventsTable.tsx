@@ -18,8 +18,8 @@ export default function EventsTable({ events, showCompany = true, compact = fals
           <Th>Catalyst</Th>
           <Th>Outcome</Th>
           {!compact && <Th>Subject</Th>}
-          <Th right>Stock, day 1</Th>
-          <Th right>vs XBI, day 1</Th>
+          <Th right>Stock, event window</Th>
+          <Th right>vs XBI, event window</Th>
           {!compact && <Th right>vs XBI, 5 days</Th>}
         </tr>
       </thead>
