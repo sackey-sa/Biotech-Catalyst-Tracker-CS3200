@@ -5,7 +5,7 @@ import { ReactionChart } from '../components/charts'
 import { Badge, Card, Empty, ErrorBox, ExternalLink, Loading, OutcomeBadge, PageHeader, Stat, TextLink, TypeBadge } from '../components/ui'
 import { api } from '../lib/api'
 import {
-  clinicalTrialsUrl, day, edgarFilingUrl, marketTime, num, pct, phaseLabel, statusLabel,
+  clinicalTrialsUrl, crlApplication, day, edgarFilingUrl, marketTime, num, pct, phaseLabel, statusLabel,
 } from '../lib/format'
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -29,8 +29,13 @@ export default function EventDetail() {
   const windowLabel = e.window_days === 2 ? '2 days' : 'day 1'
   const windowHint = e.window_days === 2 ? 'decision day + next trading day' : undefined
   const tone = (x: number | null) => (x === null ? undefined : x >= 0 ? 'pos' : 'neg') as 'pos' | 'neg' | undefined
+  const crl = crlApplication(e.source_url)
+  // Calendar date in New York of a UTC timestamp, e.g. "Aug 19, 2019"
+  const etDate = (iso: string) => new Date(iso.endsWith('Z') ? iso : `${iso}Z`).toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York',
+  })
   const headline = e.event_type === 'fda_decision'
-    ? `FDA ${e.outcome === 'approved' ? 'approves' : 'rejects'} ${e.fda_drug ?? 'drug'}`
+    ? `FDA ${e.outcome === 'approved' ? 'approves' : 'rejects'} ${e.fda_drug ?? (crl ? `application ${crl}` : 'drug')}`
     : `${phaseLabel(e.phase)} readout: ${e.outcome}`
 
   return (
@@ -44,9 +49,13 @@ export default function EventDetail() {
           <span className="flex flex-wrap items-center gap-2">
             <TypeBadge type={e.event_type} />
             <OutcomeBadge outcome={e.outcome} />
-            {fda && !e.accession_number ? (
-              // openFDA gives only a date; the stored 16:00 timestamp is a placeholder, not a real time.
-              <span>Decision dated {day(fda.action_date)} (time not published) · measured {day(e.trading_day)} and the next trading day</span>
+            {(fda || crl) && !e.accession_number ? (
+              // openFDA gives only a date (approval or letter date); the stored 16:00 ET timestamp
+              // is a placeholder, so show the date in New York time and no clock time.
+              <span>
+                {crl ? 'Letter' : 'Decision'} dated {fda ? day(fda.action_date) : etDate(e.event_timestamp)} (time not published)
+                {' · '}measured {day(e.trading_day)} and the next trading day
+              </span>
             ) : (
               <span>News {marketTime(e.event_timestamp)} · traded on {day(e.trading_day)}{e.window_days === 2 && ' and the next trading day'}</span>
             )}
@@ -112,7 +121,11 @@ export default function EventDetail() {
             ) : (
               <Row label="SEC filing">None linked</Row>
             )}
-            {e.source_url && <Row label="Source"><ExternalLink href={e.source_url}>{new URL(e.source_url).hostname}</ExternalLink></Row>}
+            {e.source_url && (
+              <Row label="Source">
+                <ExternalLink href={e.source_url}>{crl ? `FDA complete response letter (PDF)` : new URL(e.source_url).hostname}</ExternalLink>
+              </Row>
+            )}
             {fda && <Row label="openFDA">The FDA action record itself counts as evidence</Row>}
           </dl>
         </Card>

@@ -1,4 +1,5 @@
-"""events: derived from FDA approvals (openFDA + matching 8-K) and from manually entered press releases.
+"""events: derived from FDA approvals (openFDA + matching 8-K), FDA rejections (openFDA complete
+response letters) and manually entered press releases.
 
 Timing rules (all times US/Eastern, using actual trading days from the XBI price history):
 - Manual events (press releases with a time of day):
@@ -11,6 +12,11 @@ Timing rules (all times US/Eastern, using actual trading days from the XBI price
   three of the four biggest approval moves (Aduhelm, Vyondys 53, Ingrezza).
   An 8-K accepted on the action date itself is linked as evidence and gives the timestamp;
   otherwise the timestamp is the action date at 16:00 ET.
+- FDA rejections (complete response letters) work the same way: trading_day is the first
+  trading day on or after the letter date, the timestamp is the letter date at 16:00 ET,
+  and the 2-day window applies. The letter's PDF is the evidence (source_url).
+  They are NOT linked to fda_actions: that table has one row per application, and a drug
+  rejected first and approved later already has its approval row (which owns its one event).
 """
 import bisect
 import csv
@@ -23,7 +29,9 @@ from sqlalchemy.orm import Session
 
 from models import Events, FdaActions, Filings, Prices, Securities, Trials
 from pipeline import config
-from pipeline.loaders.common import company_ids_by_ticker
+from pipeline.loaders.common import AliasRegistry, company_ids_by_ticker, read_seed_companies
+from pipeline.normalize import name_key
+from pipeline.sources import openfda
 
 log = logging.getLogger(__name__)
 ET = ZoneInfo(config.MARKET_TZ)
@@ -114,6 +122,51 @@ def load_fda_events(session: Session, cal: TradingCalendar) -> int:
     return n
 
 
+def _crl_company(company_name: str | None, prefixes: dict[int, list[list[str]]]) -> int | None:
+    """company_id whose openFDA prefix starts the letter's company name (same rule as fda.py)."""
+    words = name_key(company_name or "").split()
+    for company_id, prefix_words in prefixes.items():
+        if any(words[:len(p)] == p for p in prefix_words):
+            return company_id
+    return None
+
+
+def load_crl_events(session: Session, cal: TradingCalendar) -> int:
+    """FDA rejections: one 'rejected' fda_decision per complete response letter for our companies.
+
+    Supplements (new uses of an already-approved drug) are skipped, like in the approvals step.
+    """
+    ids = company_ids_by_ticker(session)
+    prefixes = {ids[s.ticker]: [name_key(p).split() for p in s.openfda_prefixes]
+                for s in read_seed_companies() if s.ticker in ids and s.openfda_prefixes}
+    aliases = AliasRegistry(session)
+    n = skipped_supplements = 0
+    for letter in sorted(openfda.complete_response_letters(), key=lambda x: (x["letter_date"], x["pdf_url"])):
+        if letter["letter_date"] < config.START_DATE:
+            continue
+        company_id = _crl_company(letter["company_name"], prefixes)
+        if company_id is None:
+            continue
+        if letter["is_supplement"]:
+            skipped_supplements += 1
+            continue
+        day = cal.first_on_or_after(letter["letter_date"])
+        if day is None:
+            continue
+        aliases.add(letter["company_name"], company_id, "openfda_crl")
+        values = {"company_id": company_id, "event_type": "fda_decision", "outcome": "rejected",
+                  "event_timestamp": et_to_utc(letter["letter_date"], MARKET_CLOSE),
+                  "trading_day": day, "nct_number": None, "fda_action_id": None,
+                  "accession_number": None, "source_url": letter["pdf_url"]}
+        # Re-runs find the same (company, type, time) and update it instead of duplicating.
+        # Two letters on the same day for one company (e.g. "Original 1" and "Original 2" of
+        # one application) are one decision for the stock, so they become one event.
+        n += _save(session, values, None)
+    if skipped_supplements:
+        log.info("Skipped %d complete response letters for supplements", skipped_supplements)
+    return n
+
+
 def _parse_manual_timestamp(raw: str) -> datetime:
     """ISO 8601 with a time. No UTC offset means US/Eastern (press releases are dated in ET)."""
     if "T" not in raw and " " not in raw.strip():
@@ -180,6 +233,8 @@ def load_manual_events(session: Session, cal: TradingCalendar) -> int:
 def load(session: Session) -> None:
     cal = TradingCalendar(session)
     fda = load_fda_events(session, cal)
+    crl = load_crl_events(session, cal)
     manual = load_manual_events(session, cal)
     session.commit()
-    log.info("events: %d from FDA approvals, %d from manual press releases", fda, manual)
+    log.info("events: %d from FDA approvals, %d from FDA rejections (CRLs), %d from manual press releases",
+             fda, crl, manual)

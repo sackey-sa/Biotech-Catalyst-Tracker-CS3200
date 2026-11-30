@@ -179,7 +179,7 @@ Steps run in this order. Each one is safe to re-run because rows are upserted, n
 | `fda` | openFDA drugsfda (ORIG submissions only) | fda_actions, drugs |
 | `trials` | ClinicalTrials.gov API v2 (by lead sponsor) | trials, conditions, trial_conditions, drugs, trial_drugs |
 | `prices` | yfinance | prices |
-| `events` | FDA approvals + `data/manual_events.csv` | events |
+| `events` | FDA approvals + FDA rejections (openFDA complete response letters) + `data/manual_events.csv` | events |
 
 ### Code layout
 
@@ -198,7 +198,7 @@ Use `|` to separate multiple values. Every spelling seen in a source is recorded
 
 ### Manual events (press releases)
 
-`data/manual_events.csv` holds trial readouts and FDA rejections, which the APIs don't provide. One row per event:
+`data/manual_events.csv` holds trial readouts, which no API provides, and any FDA rejection missing from openFDA's published letters. One row per event:
 
 | column | notes |
 |---|---|
@@ -226,7 +226,11 @@ A 2-day window can also pick up other news from the same company the next day. C
 
 ### Known limitations
 
-- openFDA drugsfda leaves out vaccines and other CBER biologics, and it has no rejections (CRLs). Enter those manually.
+- openFDA drugsfda leaves out vaccines and other CBER biologics.
+- FDA rejections come from openFDA's complete response letters (`transparency/crl`), which the FDA began publishing in 2025, back to 2002. Each letter becomes a `rejected` `fda_decision` event, with the letter's PDF as `source_url`. Letters for supplements (new uses of approved drugs) are skipped, like supplements on the approvals side. Two letters for one company on the same day become one event.
+- Rejection events are not linked to `fda_actions`. That table allows one row per application, and a drug rejected first and approved later already has its approval row, which owns its single event. The app shows the application number from the letter's file name instead.
+- A letter's date is when the FDA sent it, which is usually but not always the day the company announced it. The 2-day window covers announcements on the next trading day.
+- Only letters the FDA has published are included. Companies sometimes announce rejections the FDA hasn't published yet; add those to `manual_events.csv`, but don't enter one that's already loaded from openFDA, or it will be counted twice.
 - Two approvals for the same company at the same timestamp collapse to one event, because of the `no_duplicate_events` constraint. A warning is logged.
 - Trial intervention names are stored as ClinicalTrials.gov reports them, apart from placebo filtering.
 

@@ -1,5 +1,6 @@
 """Cleaning helpers shared by the source clients and loaders."""
 import re
+import unicodedata
 from datetime import date, datetime, timezone
 
 # Legal suffixes and filler dropped when comparing company names across sources.
@@ -17,8 +18,15 @@ def name_key(name: str) -> str:
 
 
 def fold(text: str) -> str:
-    """Case- and whitespace-insensitive key, matching MySQL's default collation behavior."""
-    return " ".join(text.split()).casefold()
+    """Case-, accent- and whitespace-insensitive key, matching MySQL's default collation.
+
+    utf8mb4_0900_ai_ci is accent-insensitive ("ai"): it treats 'Sjögren' and 'Sjogren' as the
+    same unique value. Folding only case let both spellings through and the second insert failed
+    with a duplicate-key error, so accents are stripped here too.
+    """
+    decomposed = unicodedata.normalize("NFKD", text)
+    no_accents = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return " ".join(no_accents.split()).casefold()
 
 
 def clip(text: str | None, length: int) -> str | None:

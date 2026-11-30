@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import type { EventRow } from '../lib/api'
-import { day, phaseLabel } from '../lib/format'
+import { crlApplication, day, phaseLabel } from '../lib/format'
 import { Empty, OutcomeBadge, Ret, Table, Td, Th, TypeBadge } from './ui'
 
 /** Event list; a click anywhere on a row opens the event. */
@@ -45,7 +45,7 @@ export default function EventsTable({ events, showCompany = true, compact = fals
               <Td className="text-muted">
                 {e.event_type === 'trial_readout'
                   ? <>{phaseLabel(e.phase)} · <span className="font-mono text-xs">{e.nct_number}</span></>
-                  : e.fda_drug}
+                  : e.fda_drug ?? (crlApplication(e.source_url) ? `CRL · ${crlApplication(e.source_url)}` : '—')}
               </Td>
             )}
             <Td right><Ret value={e.stock_return_1d} /></Td>
