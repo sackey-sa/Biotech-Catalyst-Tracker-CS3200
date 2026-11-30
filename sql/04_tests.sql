@@ -106,20 +106,32 @@ FROM (
 
   UNION ALL
 
-  -- 10. Query 6: four events beat twice XBI's average move (2.00%):
-  --     Acme approval 9.15, Beta rejection 44.51, Gamma failed trial 7.22,
-  --     and Gamma's second approval 7.35 (its 2-day window, March 13-14,
-  --     includes the failed trial the next day; see 02_calculations.sql)
-  SELECT 'Query 6: 4 events beat twice the sector move',
+  -- 10. Query 6: four events beat twice XBI's average move over their
+  --     own window: the three FDA decisions above 2.27% (2-day, test 13)
+  --     - Beta rejection 44.51, Acme approval 9.15, Gamma's second
+  --     approval 7.35 (its window, March 13-14, includes the failed trial
+  --     the next day; see 02_calculations.sql) - and Gamma's failed trial
+  --     7.22 above 2.00% (1-day). Gamma's first approval, 1.87, is below.
+  SELECT 'Query 6: 4 events beat twice the sector move (window-matched)',
          '4',
          CAST(COUNT(*) AS CHAR)
   FROM event_returns er
-  WHERE ABS(er.abnormal_return) > 2 * (
-    SELECT AVG(ABS(daily_return(p.security_id, p.trade_date)))
-    FROM prices p
-    JOIN securities s ON s.security_id = p.security_id
-    WHERE s.ticker = 'XBI'
-  )
+  CROSS JOIN (
+    SELECT AVG(ABS(xbi.return_1d)) AS avg_move_1d,
+           AVG(ABS(xbi.return_2d)) AS avg_move_2d
+    FROM (
+      SELECT
+        p.adjusted_close
+          / LAG(p.adjusted_close) OVER (ORDER BY p.trade_date) - 1 AS return_1d,
+        LEAD(p.adjusted_close) OVER (ORDER BY p.trade_date)
+          / LAG(p.adjusted_close) OVER (ORDER BY p.trade_date) - 1 AS return_2d
+      FROM prices p
+      JOIN securities s ON s.security_id = p.security_id
+      WHERE s.ticker = 'XBI'
+    ) AS xbi
+  ) AS sector
+  WHERE ABS(er.abnormal_return)
+        > 2 * IF(er.window_days = 2, sector.avg_move_2d, sector.avg_move_1d)
 
   UNION ALL
 
@@ -157,6 +169,26 @@ FROM (
     GROUP BY er.event_id
   ) AS acme_approval
 
+  UNION ALL
+
+  -- 13. Query 6: the 2-day threshold for FDA decisions is twice XBI's
+  --     average 2-day move. XBI's 2-day returns (the close after a day /
+  --     the close before it - 1), for March 8, 11, 12 and 13:
+  --       92.10 / 89.80 - 1 =  2.56%     91.20 / 90.30 - 1 =  1.00%
+  --       91.65 / 92.10 - 1 = -0.49%     90.75 / 91.20 - 1 = -0.49%
+  --     average size = (2.5612 + 0.9967 + 0.4886 + 0.4934) / 4 = 1.135%,
+  --     times 2 = 2.27%. (The 1-day threshold stays 2.00%, as before.)
+  SELECT 'Query 6: 2-day threshold is 2.27%',
+         '2.27',
+         CAST(ROUND(2 * AVG(ABS(xbi.return_2d)) * 100, 2) AS CHAR)
+  FROM (
+    SELECT LEAD(p.adjusted_close) OVER (ORDER BY p.trade_date)
+             / LAG(p.adjusted_close) OVER (ORDER BY p.trade_date) - 1 AS return_2d
+    FROM prices p
+    JOIN securities s ON s.security_id = p.security_id
+    WHERE s.ticker = 'XBI'
+  ) AS xbi
+
 ) AS checks;
 
--- Expected: twelve rows, all PASS.
+-- Expected: thirteen rows, all PASS.

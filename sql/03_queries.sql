@@ -230,35 +230,54 @@ ORDER BY phase3.phase3_trials DESC, c.name;
 -- -------------------------------------------------------------
 -- QUERY 6
 -- title: Moves beyond twice the sector
--- question: Which events moved more than twice the sector's average daily move?
+-- question: Which events moved more than twice the sector's average move over the same number of days?
 -- graded: yes
 --
--- A subquery finds XBI's average daily move size; events whose
--- abnormal return is more than twice that are unusually large.
+-- A subquery finds XBI's average move size over 1 trading day and
+-- over 2 (LAG = the close before, LEAD = the close after, as in
+-- Query 1). Each event is compared with the window it's measured
+-- over: 1 day for trial readouts, 2 for FDA decisions. A 2-day move
+-- is naturally bigger than a 1-day one, so one daily threshold would
+-- let FDA decisions pass too easily.
+--
+-- Baseline: on the real data (36 companies, from 2015), 54% of
+-- events pass, while on ordinary days (no event within 3 days) the
+-- same stocks beat the same thresholds 23-26% of the time.
 -- -------------------------------------------------------------
 SELECT
   er.event_id,
   er.company_name,
   er.outcome,
   er.trading_day,
+  er.window_days,
   ROUND(er.abnormal_return * 100, 2)   AS abnormal_pct,
-  ROUND(2 * sector.avg_move * 100, 2)  AS threshold_pct
+  ROUND(2 * IF(er.window_days = 2, sector.avg_move_2d, sector.avg_move_1d) * 100, 2) AS threshold_pct
 FROM event_returns er
 CROSS JOIN (
-  SELECT AVG(ABS(daily_return(p.security_id, p.trade_date))) AS avg_move
-  FROM prices p
-  JOIN securities s ON s.security_id = p.security_id
-  WHERE s.ticker = 'XBI'
+  SELECT AVG(ABS(xbi.return_1d)) AS avg_move_1d,
+         AVG(ABS(xbi.return_2d)) AS avg_move_2d
+  FROM (
+    SELECT
+      p.adjusted_close
+        / LAG(p.adjusted_close) OVER (ORDER BY p.trade_date) - 1 AS return_1d,
+      LEAD(p.adjusted_close) OVER (ORDER BY p.trade_date)
+        / LAG(p.adjusted_close) OVER (ORDER BY p.trade_date) - 1 AS return_2d
+    FROM prices p
+    JOIN securities s ON s.security_id = p.security_id
+    WHERE s.ticker = 'XBI'
+  ) AS xbi
 ) AS sector
-WHERE ABS(er.abnormal_return) > 2 * sector.avg_move
+WHERE ABS(er.abnormal_return)
+      > 2 * IF(er.window_days = 2, sector.avg_move_2d, sector.avg_move_1d)
 ORDER BY ABS(er.abnormal_return) DESC;
 
 -- Expected with test data:
---   event_id  company_name       outcome   trading_day  abnormal_pct  threshold_pct
---          2  Beta Therapeutics  rejected  2024-03-12         -44.51           2.00
---          1  Acme Bio           approved  2024-03-11           9.15           2.00
---          6  Gamma Pharma       approved  2024-03-13          -7.35           2.00
---          5  Gamma Pharma       negative  2024-03-14          -7.22           2.00
+--   event_id  company_name       outcome   trading_day  window_days  abnormal_pct  threshold_pct
+--          2  Beta Therapeutics  rejected  2024-03-12             2        -44.51           2.27
+--          1  Acme Bio           approved  2024-03-11             2          9.15           2.27
+--          6  Gamma Pharma       approved  2024-03-13             2         -7.35           2.27
+--          5  Gamma Pharma       negative  2024-03-14             1         -7.22           2.00
+-- (Gamma's other approval, +1.87% over 2 days, falls below 2.27%.)
 
 
 -- -------------------------------------------------------------
