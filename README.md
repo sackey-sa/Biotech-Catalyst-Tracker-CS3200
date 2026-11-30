@@ -227,6 +227,7 @@ A 2-day window can also pick up other news from the same company the next day. C
 ### Known limitations
 
 - openFDA drugsfda leaves out vaccines and other CBER biologics.
+- Generic drugs are excluded: ANDA (abbreviated) applications are skipped in both the approvals and the rejections steps, because a generic copy isn't a new medicine. All NDAs and BLAs are kept, including 505(b)(2) NDAs (reformulations of approved drugs), which openFDA doesn't mark separately in the fields the pipeline loads.
 - FDA rejections come from openFDA's complete response letters (`transparency/crl`), which the FDA began publishing in 2025, back to 2002. Each letter becomes a `rejected` `fda_decision` event, with the letter's PDF as `source_url`. Letters for supplements (new uses of approved drugs) are skipped, like supplements on the approvals side. Two letters for one company on the same day become one event.
 - Rejection events are not linked to `fda_actions`. That table allows one row per application, and a drug rejected first and approved later already has its approval row, which owns its single event. The app shows the application number from the letter's file name instead.
 - A letter's date is when the FDA sent it, which is usually but not always the day the company announced it. The 2-day window covers announcements on the next trading day.

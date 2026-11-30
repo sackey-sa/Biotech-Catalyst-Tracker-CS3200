@@ -159,7 +159,7 @@ ORDER BY approved_drugs, avg_move_size_pct DESC;
 -- differently (a brand name like JOURNAVX vs. a chemical name or a
 -- development code like VX-548), so they end up as separate drug rows
 -- and some approvals have no phase. On the real data (36 companies,
--- from 2015), 22 of the 96 approvals with prices match a trial.
+-- from 2015), 22 of the 86 approvals with prices match a trial.
 -- -------------------------------------------------------------
 SELECT
   phase,
