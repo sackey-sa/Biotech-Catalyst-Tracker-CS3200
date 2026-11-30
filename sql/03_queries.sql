@@ -81,6 +81,9 @@ ORDER BY abnormal_pct DESC;
 --
 -- Groups events into good news (approved, positive results) and
 -- bad news (rejected, negative results), then compares them.
+-- It reads the event_returns view (sql/02_calculations.sql), which
+-- joins events to companies and to securities twice (the stock and
+-- XBI) and computes each return from prices with window_return().
 --
 -- Outlier: Scholar Rock's SAPPHIRE readout (+363%, Oct 2024) is in
 -- good news. On the real data (36 companies, from 2015), good news
