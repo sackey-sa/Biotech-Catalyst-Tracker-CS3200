@@ -104,35 +104,38 @@ ORDER BY avg_move_size_pct DESC;
 
 -- -------------------------------------------------------------
 -- QUERY 3
--- title: Fewer drugs, bigger swings?
--- question: Do companies with fewer drugs swing harder?
+-- title: Fewer approved drugs, bigger swings?
+-- question: Do companies with fewer approved drugs swing harder?
 -- graded: yes
 --
--- A subquery counts each company's drugs (through its trials),
--- then compares that to how big its stock moves were.
+-- A subquery counts each company's FDA-approved drugs (from
+-- fda_actions), then compares that to how big its stock moves were.
+-- Drugs that only appear in trials aren't counted: real trials also
+-- list placebos, comparators and other companies' drugs. Companies
+-- with no approvals show 0 (LEFT JOIN) instead of disappearing.
 -- -------------------------------------------------------------
 SELECT
   c.name                                       AS company,
-  drug_counts.drugs,
+  COALESCE(approved.drugs, 0)                  AS approved_drugs,
   COUNT(er.event_id)                           AS events,
   ROUND(AVG(ABS(er.abnormal_return)) * 100, 2) AS avg_move_size_pct
 FROM companies c
-JOIN (
-  SELECT t.company_id, COUNT(DISTINCT td.drug_id) AS drugs
-  FROM trials t
-  JOIN trial_drugs td ON td.nct_number = t.nct_number
-  GROUP BY t.company_id
-) AS drug_counts         ON drug_counts.company_id = c.company_id
-JOIN event_returns er    ON er.company_id          = c.company_id
+LEFT JOIN (
+  SELECT company_id, COUNT(DISTINCT drug_id) AS drugs
+  FROM fda_actions
+  GROUP BY company_id
+) AS approved            ON approved.company_id = c.company_id
+JOIN event_returns er    ON er.company_id       = c.company_id
 WHERE er.abnormal_return IS NOT NULL
-GROUP BY c.company_id, c.name, drug_counts.drugs
-ORDER BY drug_counts.drugs, avg_move_size_pct DESC;
+GROUP BY c.company_id, c.name, approved.drugs
+ORDER BY approved_drugs, avg_move_size_pct DESC;
 
 -- Expected with test data:
---   company            drugs  events  avg_move_size_pct
---   Beta Therapeutics      1       1              44.51
---   Acme Bio               1       1               9.15
---   Gamma Pharma           3       3               5.48
+--   company            approved_drugs  events  avg_move_size_pct
+--   Beta Therapeutics               0       1              44.51
+--   Acme Bio                        1       1               9.15
+--   Gamma Pharma                    2       3               5.48
+-- (Gamma's GX-204 is only in a trial, so it isn't counted.)
 
 
 -- -------------------------------------------------------------
@@ -141,25 +144,46 @@ ORDER BY drug_counts.drugs, avg_move_size_pct DESC;
 -- question: How do stock moves differ by trial phase?
 -- graded: yes
 --
--- Trial results link to their trial directly. FDA approvals reach
--- their trial through the drug: events -> fda_actions -> drugs ->
--- trial_drugs -> trials. DISTINCT keeps each event counted once
--- per phase, even if a drug was in several trials.
+-- Each event is counted once, under one phase:
+--   * Trial results use their own trial's phase.
+--   * FDA decisions use the drug's highest phase before approval:
+--     events -> fda_actions -> drugs -> trial_drugs -> trials, keeping
+--     Phase 1-3 trials (Phase 4 comes after approval) that started on
+--     or before the decision. A drug goes through every phase, so
+--     without this an approval would be counted under each of them.
+--     MAX works because the phase names sort in order (PHASE1 <
+--     PHASE1/PHASE2 < PHASE2 < PHASE2/PHASE3 < PHASE3).
+--
+-- Limitation: an approval only counts if its drug can be matched to a
+-- trial. openFDA and ClinicalTrials.gov often name the same drug
+-- differently (a brand name like JOURNAVX vs. a chemical name or a
+-- development code like VX-548), so they end up as separate drug rows
+-- and some approvals have no phase. On the real data (36 companies,
+-- from 2015), 22 of the 96 approvals with prices match a trial.
 -- -------------------------------------------------------------
 SELECT
   phase,
   COUNT(*)                                  AS events,
   ROUND(AVG(ABS(abnormal_return)) * 100, 2) AS avg_move_size_pct
 FROM (
-  SELECT DISTINCT
-    er.event_id,
-    t.phase,
-    er.abnormal_return
+  -- Trial results: the trial's own phase
+  SELECT er.event_id, t.phase, er.abnormal_return
   FROM event_returns er
-  LEFT JOIN fda_actions fa ON fa.fda_action_id = er.fda_action_id
-  LEFT JOIN trial_drugs td ON td.drug_id       = fa.drug_id
-  JOIN trials t            ON t.nct_number     = COALESCE(er.nct_number, td.nct_number)
+  JOIN trials t ON t.nct_number = er.nct_number
   WHERE er.abnormal_return IS NOT NULL
+
+  UNION ALL
+
+  -- FDA decisions: the drug's highest phase before the decision
+  SELECT er.event_id, MAX(t.phase), er.abnormal_return
+  FROM event_returns er
+  JOIN fda_actions fa ON fa.fda_action_id = er.fda_action_id
+  JOIN trial_drugs td ON td.drug_id       = fa.drug_id
+  JOIN trials t       ON t.nct_number     = td.nct_number
+  WHERE er.abnormal_return IS NOT NULL
+    AND t.phase IN ('PHASE1', 'PHASE1/PHASE2', 'PHASE2', 'PHASE2/PHASE3', 'PHASE3')
+    AND (t.start_date IS NULL OR t.start_date <= fa.action_date)
+  GROUP BY er.event_id, er.abnormal_return
 ) AS event_phases
 GROUP BY phase
 ORDER BY phase;
@@ -328,7 +352,8 @@ LIMIT 10;
 --
 -- The correlated subquery counts trials that started before the
 -- decision and had not completed by then. 5-day returns come from
--- the backend's event_windows view.
+-- the backend's event_windows view. Approvals without prices (e.g. a
+-- company not yet listed in the US at the time) are skipped.
 -- -------------------------------------------------------------
 SELECT c.name                                       AS company,
        s.ticker,
@@ -350,6 +375,7 @@ JOIN drugs d              ON d.drug_id = fa.drug_id
 JOIN event_returns r      ON r.event_id = e.event_id
 LEFT JOIN event_windows w ON w.event_id = e.event_id
 WHERE e.outcome = 'approved'
+  AND r.abnormal_return IS NOT NULL
 ORDER BY abnormal_5d_pct DESC;
 
 
@@ -366,6 +392,10 @@ ORDER BY abnormal_5d_pct DESC;
 -- runs from the second Sunday of March at 07:00 UTC to the first Sunday
 -- of November at 06:00 UTC. Worked out here because MySQL often has no
 -- time zone tables, so CONVERT_TZ(..., 'America/New_York') returns NULL.
+--
+-- Events whose time *is* the filing's acceptance time are skipped:
+-- the pipeline dates FDA approvals by that day's 8-K, so their lag is
+-- 0 by definition. What's left are events timed from a press release.
 -- -------------------------------------------------------------
 SELECT e.event_type,
        CASE WHEN TIME(ny.ny_time) >= '16:00:00' THEN 'after close' ELSE 'before/during market' END AS news_timing,
@@ -393,6 +423,7 @@ JOIN (
   ) AS d
 ) AS ny ON ny.event_id = e.event_id
 WHERE f.acceptance_timestamp IS NOT NULL
+  AND e.event_timestamp <> f.acceptance_timestamp
 GROUP BY e.event_type, news_timing
 ORDER BY e.event_type, news_timing;
 
@@ -404,7 +435,9 @@ ORDER BY e.event_type, news_timing;
 -- graded: no
 --
 -- Uses a derived table of readouts per trial, so trials without a
--- readout still count toward the totals.
+-- readout still count toward the trial and company totals. Only
+-- diseases with at least one readout are shown (top 20): real data
+-- has 1,000+ conditions, most with no readouts.
 -- -------------------------------------------------------------
 SELECT co.condition_name,
        COUNT(DISTINCT t.nct_number)                AS trials,
@@ -422,4 +455,6 @@ LEFT JOIN (
     WHERE e.event_type = 'trial_readout'
 ) rd ON rd.nct_number = t.nct_number
 GROUP BY co.condition_id, co.condition_name
-ORDER BY trials DESC, readouts DESC;
+HAVING COUNT(rd.event_id) > 0
+ORDER BY readouts DESC, trials DESC
+LIMIT 20;

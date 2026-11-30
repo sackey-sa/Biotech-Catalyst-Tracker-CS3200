@@ -87,13 +87,13 @@ FROM (
 
   UNION ALL
 
-  -- 8. Query 3: Gamma Pharma has 3 drugs
-  SELECT 'Query 3: Gamma Pharma has 3 drugs',
-         '3',
-         CAST(COUNT(DISTINCT td.drug_id) AS CHAR)
-  FROM trials t
-  JOIN trial_drugs td ON td.nct_number = t.nct_number
-  WHERE t.company_id = 3
+  -- 8. Query 3: Gamma Pharma has 2 approved drugs (Gammanib, Gammavir).
+  --    GX-204 is only in a trial, so it must not be counted.
+  SELECT 'Query 3: Gamma Pharma has 2 approved drugs',
+         '2',
+         CAST(COUNT(DISTINCT drug_id) AS CHAR)
+  FROM fda_actions
+  WHERE company_id = 3
 
   UNION ALL
 
@@ -121,6 +121,42 @@ FROM (
     WHERE s.ticker = 'XBI'
   )
 
+  UNION ALL
+
+  -- 11. Query 3: a company with no approvals shows 0, not missing.
+  --     Beta's rejection came from a press release, so Beta has no
+  --     fda_actions rows.
+  SELECT 'Query 3: Beta Therapeutics has 0 approved drugs',
+         '0',
+         CAST(COALESCE(approved.drugs, 0) AS CHAR)
+  FROM companies c
+  LEFT JOIN (
+    SELECT company_id, COUNT(DISTINCT drug_id) AS drugs
+    FROM fda_actions
+    GROUP BY company_id
+  ) AS approved ON approved.company_id = c.company_id
+  WHERE c.company_id = 2
+
+  UNION ALL
+
+  -- 12. Query 4: Acmezumab was tested in Phase 1 and Phase 3 before its
+  --     approval (event 1). The approval must be counted once, under
+  --     its highest pre-approval phase.
+  SELECT 'Query 4: Acme approval counted once, under PHASE3',
+         '1 PHASE3',
+         CONCAT(COUNT(*), ' ', MAX(phase))
+  FROM (
+    SELECT er.event_id, MAX(t.phase) AS phase
+    FROM event_returns er
+    JOIN fda_actions fa ON fa.fda_action_id = er.fda_action_id
+    JOIN trial_drugs td ON td.drug_id       = fa.drug_id
+    JOIN trials t       ON t.nct_number     = td.nct_number
+    WHERE er.event_id = 1
+      AND t.phase IN ('PHASE1', 'PHASE1/PHASE2', 'PHASE2', 'PHASE2/PHASE3', 'PHASE3')
+      AND (t.start_date IS NULL OR t.start_date <= fa.action_date)
+    GROUP BY er.event_id
+  ) AS acme_approval
+
 ) AS checks;
 
--- Expected: ten rows, all PASS.
+-- Expected: twelve rows, all PASS.
