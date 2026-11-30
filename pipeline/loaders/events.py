@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 from models import Events, FdaActions, Filings, Prices, Securities, Trials
 from pipeline import config
 from pipeline.loaders.common import AliasRegistry, company_ids_by_ticker, read_seed_companies
+from pipeline.loaders.fda import is_generic
 from pipeline.normalize import name_key
 from pipeline.sources import openfda
 
@@ -134,13 +135,14 @@ def _crl_company(company_name: str | None, prefixes: dict[int, list[list[str]]])
 def load_crl_events(session: Session, cal: TradingCalendar) -> int:
     """FDA rejections: one 'rejected' fda_decision per complete response letter for our companies.
 
-    Supplements (new uses of an already-approved drug) are skipped, like in the approvals step.
+    Supplements (new uses of an already-approved drug) are skipped, like in the approvals step,
+    and so are letters that only cover generic (ANDA) applications.
     """
     ids = company_ids_by_ticker(session)
     prefixes = {ids[s.ticker]: [name_key(p).split() for p in s.openfda_prefixes]
                 for s in read_seed_companies() if s.ticker in ids and s.openfda_prefixes}
     aliases = AliasRegistry(session)
-    n = skipped_supplements = 0
+    n = skipped_supplements = skipped_generics = 0
     for letter in sorted(openfda.complete_response_letters(), key=lambda x: (x["letter_date"], x["pdf_url"])):
         if letter["letter_date"] < config.START_DATE:
             continue
@@ -149,6 +151,9 @@ def load_crl_events(session: Session, cal: TradingCalendar) -> int:
             continue
         if letter["is_supplement"]:
             skipped_supplements += 1
+            continue
+        if all(is_generic(a) for a in letter["application_numbers"]):
+            skipped_generics += 1
             continue
         day = cal.first_on_or_after(letter["letter_date"])
         if day is None:
@@ -164,6 +169,8 @@ def load_crl_events(session: Session, cal: TradingCalendar) -> int:
         n += _save(session, values, None)
     if skipped_supplements:
         log.info("Skipped %d complete response letters for supplements", skipped_supplements)
+    if skipped_generics:
+        log.info("Skipped %d complete response letters for generic (ANDA) applications", skipped_generics)
     return n
 
 
