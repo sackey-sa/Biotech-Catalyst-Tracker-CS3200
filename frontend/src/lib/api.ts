@@ -22,7 +22,8 @@ export interface EventRow {
   fda_drug: string | null
   stock_return_1d: number | null
   xbi_return_1d: number | null
-  abnormal_return_1d: number | null
+  abnormal_return_1d: number | null  // over the event window: 1 day, or 2 for FDA decisions
+  window_days: number
   stock_return_5d: number | null
   abnormal_return_5d: number | null
 }

@@ -211,12 +211,18 @@ Use `|` to separate multiple values. Every spelling seen in a source is recorded
 
 ### Event timing
 
-Timestamps are stored in UTC. `trading_day` is the first trading day (from XBI price history) whose close reflects the news:
+Timestamps are stored in UTC. For manual events (press releases with a time), `trading_day` is the first trading day (from XBI price history) whose close reflects the news:
 
 - before 16:00 ET on a trading day → that day
 - at or after 16:00 ET, or on a weekend or holiday → the next trading day
 
-openFDA gives approval dates without times. The pipeline uses the acceptance time of the company's first 8-K filed that day or the next day, and links it as evidence. If there is no such 8-K, it assumes 16:00 ET, which puts the event on the next trading day.
+openFDA gives approval dates without times, and approvals are announced both during the session and after the close. So for approvals, `trading_day` is the first trading day on or after the approval date, and `sql/02_calculations.sql` measures **every FDA decision over a 2-day window**: that day plus the next trading day. Trial readouts use a 1-day window. `event_returns.window_days` says which applies.
+
+Why: picking a single day from 8-K timing missed three of the four biggest approval moves in our data. Aduhelm (+34% on the approval day), Vyondys 53 (+31% the day after) and Ingrezza (+24% the day after) were all measured two days late, because the 8-K was filed late or was about something else.
+
+The pipeline links an 8-K as evidence only if it was accepted on the approval date itself, and uses its time as `event_timestamp`; otherwise the timestamp is the approval date at 16:00 ET.
+
+A 2-day window can also pick up other news from the same company the next day. Check for events less than two trading days apart before reading too much into one result.
 
 ### Known limitations
 

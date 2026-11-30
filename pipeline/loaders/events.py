@@ -1,11 +1,16 @@
 """events: derived from FDA approvals (openFDA + matching 8-K) and from manually entered press releases.
 
 Timing rules (all times US/Eastern, using actual trading days from the XBI price history):
-- before 16:00 on a trading day  -> that trading day (pre-market and intraday news moves that day)
-- 16:00 or later, or a non-trading day -> the next trading day
-FDA approvals carry only a date. If the company filed an 8-K on that date or the next day,
-we use its acceptance timestamp and link it as evidence. Otherwise we assume the news came
-after the close (16:00 ET), which puts the event on the next trading day.
+- Manual events (press releases with a time of day):
+  - before 16:00 on a trading day  -> that trading day (pre-market and intraday news moves that day)
+  - 16:00 or later, or a non-trading day -> the next trading day
+- FDA approvals from openFDA carry only a date, and the announcement can come during the
+  session or after the close. So trading_day is the first trading day on or after the action
+  date, and sql/02_calculations.sql measures FDA decisions over a 2-day window (that day and
+  the next), which covers both cases. Picking one day from 8-K timing was tried and missed
+  three of the four biggest approval moves (Aduhelm, Vyondys 53, Ingrezza).
+  An 8-K accepted on the action date itself is linked as evidence and gives the timestamp;
+  otherwise the timestamp is the action date at 16:00 ET.
 """
 import bisect
 import csv
@@ -47,6 +52,11 @@ class TradingCalendar:
                else bisect.bisect_left(self.days, d))
         return self.days[idx] if idx < len(self.days) else None
 
+    def first_on_or_after(self, d: date) -> date | None:
+        """The trading day d itself, or the next one if d is a weekend or holiday."""
+        idx = bisect.bisect_left(self.days, d)
+        return self.days[idx] if idx < len(self.days) else None
+
 
 def et_to_utc(d: date, t: time) -> datetime:
     return datetime.combine(d, t, tzinfo=ET).astimezone(timezone.utc).replace(tzinfo=None)
@@ -81,8 +91,9 @@ def load_fda_events(session: Session, cal: TradingCalendar) -> int:
         select(Events).where(Events.fda_action_id.is_not(None)))}
     n = 0
     for a in sorted(approvals, key=lambda a: (a.action_date, a.application_number)):
-        # Earliest 8-K accepted on the action date (ET) or the following day.
-        window = (et_to_utc(a.action_date, time(0)), et_to_utc(a.action_date + timedelta(days=2), time(0)))
+        # Earliest 8-K accepted on the action date itself (ET). A next-day 8-K was often
+        # unrelated (earnings, shareholder votes) or filed after the market had already moved.
+        window = (et_to_utc(a.action_date, time(0)), et_to_utc(a.action_date + timedelta(days=1), time(0)))
         filing = session.scalar(
             select(Filings).where(Filings.company_id == a.company_id,
                                   Filings.form_type.like("8-K%"),
@@ -90,7 +101,8 @@ def load_fda_events(session: Session, cal: TradingCalendar) -> int:
                                   Filings.acceptance_timestamp < window[1])
             .order_by(Filings.acceptance_timestamp).limit(1))
         ts = filing.acceptance_timestamp if filing else et_to_utc(a.action_date, MARKET_CLOSE)
-        day = cal.trading_day(ts)
+        # Start of the 2-day window (see module docstring), not the day the timestamp implies.
+        day = cal.first_on_or_after(a.action_date)
         if day is None:
             continue
         values = {"company_id": a.company_id, "event_type": "fda_decision", "outcome": "approved",

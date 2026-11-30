@@ -41,7 +41,7 @@ export function ReactionChart({ data, ticker }: { data: WindowPoint[]; ticker: s
   )
 }
 
-/** Average 1-day abnormal return per outcome, one bar each. */
+/** Average event-window abnormal return per outcome, one bar each. */
 export function OutcomeBars({ data, onSelect }: { data: OutcomeSummary[]; onSelect?: (row: OutcomeSummary) => void }) {
   const rows = data.map((d) => ({
     ...d,
@@ -60,7 +60,7 @@ export function OutcomeBars({ data, onSelect }: { data: OutcomeSummary[]; onSele
           cursor={{ fill: 'var(--surface-2)' }}
           formatter={(_v, _n, item) => {
             const r = item.payload as OutcomeSummary
-            return [`${pct(r.avg_abnormal_1d)} day 1 · ${pct(r.avg_abnormal_5d)} 5-day · ${r.events} events`, 'Avg vs XBI']
+            return [`${pct(r.avg_abnormal_1d)} event window · ${pct(r.avg_abnormal_5d)} 5-day · ${r.events} events`, 'Avg vs XBI']
           }}
         />
         <Bar isAnimationActive={false}

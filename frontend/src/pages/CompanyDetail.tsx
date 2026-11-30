@@ -59,7 +59,7 @@ export default function CompanyDetail() {
         <Stat label="Last close" value={money(last?.close)} hint={last ? day(last.trade_date) : undefined} />
         <Stat label="Clinical trials" value={trials.length} hint={`${trials.filter((t) => t.status === 'RECRUITING').length} recruiting`} />
         <Stat label="FDA actions" value={fda_actions.length} hint={`${fda_actions.filter((f) => f.status === 'AP').length} approved`} />
-        <Stat label="Avg day-1 vs XBI" value={pct(avg)} tone={avg === null ? undefined : avg >= 0 ? 'pos' : 'neg'} hint={`${events.length} events`} />
+        <Stat label="Avg vs XBI, event window" value={pct(avg)} tone={avg === null ? undefined : avg >= 0 ? 'pos' : 'neg'} hint={`${events.length} events`} />
       </div>
 
       <Card
