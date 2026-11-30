@@ -5,72 +5,128 @@ companies, their clinical trials (ClinicalTrials.gov), FDA actions (openFDA), SE
 and daily stock prices in MySQL, then measures each event's **abnormal return**: the stock's move
 minus the XBI biotech index's move over the same days.
 
-**Contents:** [For graders](#for-graders-quick-start) ·
-[Project structure](#project-structure) · [Setup](#setup) · [Databases](#databases) ·
+**Contents:** [For graders](#for-graders) · [Run the website](#run-the-website) ·
+[Project structure](#project-structure) · [Databases](#databases) ·
 [The sql/ files](#the-sql-files) · [Loading real data](#loading-real-data) ·
-[Run the website](#run-the-website) · [Troubleshooting](#troubleshooting)
+[Troubleshooting](#troubleshooting)
 
 ---
 
-## For graders: quick start
+## For graders
 
-Everything you need is in the database backup, `projectbackup.sql` (handed in with the project).
-It holds the full real dataset: all 12 tables, the views, and the stored functions and procedure.
-You don't need to download any data or run any Python to see the results.
+Everything is in the database backup, **`projectbackup.sql`** (handed in with the project). It
+holds the full real dataset: all 12 tables, the views, and the stored functions and procedure.
+You don't need to download any data or run any Python.
 
-**You need:** MySQL 8 and MySQL Workbench (or the `mysql` command-line client).
+**You need:** MySQL 8. Use **either** MySQL Workbench **or** the `mysql` command-line tool, which
+comes with every MySQL install (see [Troubleshooting](#troubleshooting) if your terminal can't
+find it). Run the terminal commands from the folder that has `projectbackup.sql`, with the
+repo's `sql/` folder next to it, or adjust the paths.
 
-### 1. Restore the database
+### Step 1: Restore the database
 
-Pick one of these. Each creates the `biotech_catalyst` database and fills it.
+**Workbench (Windows, Mac or Linux):** File → Open SQL Script → `projectbackup.sql`, then click
+**Execute All** (the plain lightning bolt).
 
-**MySQL Workbench (Windows, Mac or Linux)**
+**Terminal:**
 
-1. Connect to your local MySQL server.
-2. File → Open SQL Script → choose `projectbackup.sql`.
-3. Click **Execute All** (the plain lightning bolt). It takes a few seconds.
+| Windows (PowerShell) | Mac or Linux |
+|---|---|
+| `mysql -u root -p -e "source projectbackup.sql"` | `mysql -u root -p < projectbackup.sql` |
 
-**Command line: Mac or Linux** (in the folder that contains the file)
+It asks for your MySQL password, creates the `biotech_catalyst` database and fills it.
 
-```bash
-mysql -u root -p < projectbackup.sql
-```
+### Step 2: Check it worked
 
-**Command line: Windows PowerShell** (in the folder that contains the file)
+**Workbench:** run `SELECT COUNT(*) FROM biotech_catalyst.events;` and you should see **141**.
 
-```powershell
-mysql -u root -p -e "source projectbackup.sql"
-```
+**Terminal:**
 
-If Windows says `mysql` isn't recognized, use its full path, for example
-`& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p -e "source projectbackup.sql"`.
+| Windows (PowerShell) | Mac or Linux |
+|---|---|
+| `mysql -u root -p -e "SELECT COUNT(*) FROM biotech_catalyst.events"` | `mysql -u root -p -e "SELECT COUNT(*) FROM biotech_catalyst.events"` |
 
-### 2. Check it worked
+### Step 3: See the queries
 
-In Workbench (or the `mysql` client), run:
+The queries are in `sql/03_queries.sql`. Each one starts with a comment giving its plain-English
+question; **Queries 1–6 are the graded ones.**
 
-```sql
-SELECT COUNT(*) FROM biotech_catalyst.events;   -- 141
-USE biotech_catalyst;
-CALL compute_abnormal_returns(NULL);            -- every event with its abnormal return
-```
+**Workbench:** open `sql/03_queries.sql` and click **Execute All**. Each query's result opens in
+its own tab.
 
-### 3. See the queries
+**Terminal** (prints every result as a table):
 
-Open `sql/03_queries.sql` in Workbench and click **Execute All**. Each query starts with a
-comment giving its plain-English question; Queries 1–6 are the graded ones.
+| Windows (PowerShell) | Mac or Linux |
+|---|---|
+| `mysql -u root -p -t -e "source sql/03_queries.sql"` | `mysql -u root -p -t < sql/03_queries.sql` |
 
-### 4. Optional: the website
+**Optional:** `CALL compute_abnormal_returns(NULL);` (on `biotech_catalyst`) lists every event
+with its abnormal return, biggest first. The website shows the same data with charts and runs
+every query live: see [Run the website](#run-the-website). The backup is all it needs.
 
-The website shows the same data with charts, and runs every query live on its SQL Showcase page.
-It needs Python 3.12 and Node 20+. Follow [Setup](#setup) (one time), then
-[Run the website](#run-the-website). You don't need to load any data: the restored backup is
-enough.
+The tests in `sql/04_tests.sql` run on a small fake data set rather than the backup: see
+[Test DB](#test-db).
 
-### The tests
+---
 
-`sql/04_tests.sql` checks the calculations against answers worked out by hand. It runs on a
-small fake data set, not on the backup: see [Test DB](#test-db).
+## Run the website
+
+The database must be filled first: restore the backup ([For graders](#for-graders), step 1), or
+build a database as in [Databases](#databases). You also need **Python 3.12** and
+**Node 20 or newer**. Run every command in the repo folder.
+
+### One time: set up
+
+| Step | Windows (PowerShell) | Mac or Linux |
+|---|---|---|
+| 1. Python packages | `python -m venv venv`<br>`.\venv\Scripts\python.exe -m pip install -r requirements.txt` | `python3 -m venv venv`<br>`./venv/bin/pip install -r requirements.txt` |
+| 2. Your MySQL password | `Set-Content -Path .env -Value "DB_PASSWORD=your-password" -Encoding ascii` | `printf 'DB_PASSWORD=your-password\n' > .env` |
+| 3. Website packages | `cd frontend`<br>`npm install`<br>`cd ..` | `(cd frontend && npm install)` |
+
+Replace `your-password` with your MySQL root password. See [About .env](#about-env) for special
+characters and other settings.
+
+### Every time: start it
+
+Use two terminals, both in the repo folder.
+
+| | Windows (PowerShell) | Mac or Linux |
+|---|---|---|
+| **Terminal 1: the API** | `.\venv\Scripts\python.exe -m uvicorn backend.main:app --reload --port 8000` | `./venv/bin/uvicorn backend.main:app --reload --port 8000` |
+| **Terminal 2: the website** | `cd frontend`<br>`npm run dev` | `cd frontend`<br>`npm run dev` |
+
+Then open **http://localhost:5173**. The API's interactive docs are at http://localhost:8000/docs.
+Stop either one with **Ctrl+C**.
+
+### Pages
+
+- **Dashboard**: headline numbers and the average reaction by outcome
+- **Events**: every catalyst, with filters and sorting
+- **Event detail**: the stock vs XBI for 10 trading days either side, plus the trial or FDA
+  action and the SEC filing
+- **Companies / company profile**: price history with events marked, pipeline, FDA history,
+  filings
+- **Trials**: trials by phase, status and condition
+- **SQL Showcase**: every query in `sql/03_queries.sql`, graded ones first, each with its
+  question, its SQL and a button that runs it live
+
+### About .env
+
+`.env` lives in the repo folder and is never committed.
+
+- `DB_PASSWORD`: your MySQL root password. If it contains `#`, spaces or quotes, wrap it in
+  single quotes: `DB_PASSWORD='p@ss#word'`.
+- On Windows, don't create it with `echo ... > .env`: Windows PowerShell 5.1 writes UTF-16, and
+  Python then fails with `UnicodeDecodeError`. Use the `Set-Content` line above, or a text editor
+  saved as UTF-8.
+- `SEC_USER_AGENT=Your Name your.email@northeastern.edu`: only needed to load real data. The SEC
+  requires a name and email on every request.
+- Optional: `PIPELINE_START_DATE=2015-01-01` (earliest date for filings, prices and events) and
+  `DATABASE_URL=...` (use a different database instead of the local MySQL one).
+
+The Windows commands call `.\venv\Scripts\python.exe` directly, so you don't need to activate the
+venv (PowerShell often blocks `Activate.ps1`). PyCharm users can keep their own run
+configurations in `.run/`; that folder is ignored by git.
 
 ---
 
@@ -84,7 +140,7 @@ small fake data set, not on the backup: see [Test DB](#test-db).
 | `frontend/` | The website (React + TypeScript, built with Vite) |
 | `pipeline/` | Data loaders for SEC EDGAR, openFDA, ClinicalTrials.gov, Yahoo Finance and events |
 | `scripts/` | Older helper scripts that nothing else depends on |
-| `sql/` | Test data, calculations, all queries and the tests, run in Workbench in order 01 → 04 |
+| `sql/` | Test data, calculations, all queries and the tests, run in order 01 → 04 |
 | `.gitignore` | Files git ignores: `.env`, `venv/`, `node_modules/`, `.run/` and caches |
 | `README.md` | This file |
 | `database.py` | Database connection (reads `DB_PASSWORD` or `DATABASE_URL` from `.env`) |
@@ -107,50 +163,8 @@ small fake data set, not on the backup: see [Test DB](#test-db).
 | `data/manual_events.csv` | Trial results (and any missing FDA rejections) entered by hand from press releases |
 | `scripts/price_loader.py` | Earlier standalone price loader, replaced by the pipeline's price step |
 
-Not in git, but on your machine after setup: `.env` (your passwords, never committed), `venv/`
-(Python packages), `frontend/node_modules/` (website packages) and, for PyCharm users, `.run/`.
-
----
-
-## Setup
-
-Needed once, for the website or for loading data. You need MySQL 8 on `127.0.0.1:3306` (user
-`root`), MySQL Workbench, Python 3.12 and Node 20 or newer. Run these in the repo folder.
-
-**Windows (PowerShell)**
-
-```powershell
-python -m venv venv
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
-Set-Content -Path .env -Value "DB_PASSWORD=your-mysql-root-password" -Encoding ascii
-cd frontend
-npm install
-cd ..
-```
-
-The Windows commands call `.\venv\Scripts\python.exe` directly, so you don't need to activate
-the venv (PowerShell often blocks `Activate.ps1`).
-
-**Mac or Linux**
-
-```bash
-python3 -m venv venv
-./venv/bin/pip install -r requirements.txt
-printf 'DB_PASSWORD=your-mysql-root-password\n' > .env
-(cd frontend && npm install)
-```
-
-**About `.env`**
-
-- It holds your MySQL root password and is never committed.
-- If the password contains `#`, spaces or quotes, wrap it in single quotes: `DB_PASSWORD='p@ss#word'`.
-- On Windows, don't create it with `echo ... > .env`: Windows PowerShell 5.1 writes UTF-16, and
-  Python then fails with `UnicodeDecodeError`. Use the `Set-Content` line above, or a text editor
-  saved as UTF-8.
-- To load real data, also add `SEC_USER_AGENT=Your Name your.email@northeastern.edu`. The SEC
-  requires a name and email on every request.
-- Optional: `PIPELINE_START_DATE=2015-01-01` (earliest date for filings, prices and events) and
-  `DATABASE_URL=...` (use a different database instead of the local MySQL one).
+Not in git, but on your machine after setup: `.env`, `venv/` (Python packages),
+`frontend/node_modules/` (website packages) and, for PyCharm users, `.run/`.
 
 ---
 
@@ -169,26 +183,32 @@ Everything uses one database, `biotech_catalyst`. Fill it with **one** kind of d
 > data (it uses fixed IDs, like XBI = security 3), and the test and demo data both create an XBI
 > security. `seed_demo.py` refuses to run if the database already has companies.
 
-To **start fresh** before switching, run this in Workbench:
+**How to read the steps below**
 
-```sql
-DROP DATABASE IF EXISTS biotech_catalyst;
-CREATE DATABASE biotech_catalyst;
-```
+- **"Start fresh"** means running this in Workbench, or in the terminal with
+  `mysql -u root -p -e "DROP DATABASE IF EXISTS biotech_catalyst; CREATE DATABASE biotech_catalyst"`:
 
-In the steps below, `python` means `.\venv\Scripts\python.exe` on Windows and `./venv/bin/python`
-on Mac or Linux.
+  ```sql
+  DROP DATABASE IF EXISTS biotech_catalyst;
+  CREATE DATABASE biotech_catalyst;
+  ```
+
+- **"Run `sql/X.sql`"** means: in Workbench, open the file and click Execute All; or in the
+  terminal, `mysql -u root -p -e "source sql/X.sql"` (Windows) or
+  `mysql -u root -p < sql/X.sql` (Mac or Linux). Add `-t` to see results as tables.
+- **`python`** means `.\venv\Scripts\python.exe` on Windows and `./venv/bin/python` on Mac or
+  Linux (see [Run the website](#run-the-website) for the one-time setup).
 
 ### Backup
 
-Restore it as in [For graders](#for-graders-quick-start). It replaces every table in
+Restore it as in [For graders](#for-graders), step 1. It replaces every table in
 `biotech_catalyst`, so don't restore it into a database you're using as a Test DB.
 
 **Making a new backup** (after a fresh Real DB load):
 
 - **Workbench:** Server → Data Export, select `biotech_catalyst`, tick **Dump Stored Procedures
   and Functions** and **Include Create Schema**, choose Export to Self-Contained File.
-- **Command line:** `mysqldump -u root -p --routines --databases biotech_catalyst > projectbackup.sql`
+- **Terminal:** `mysqldump -u root -p --routines --databases biotech_catalyst > projectbackup.sql`
 
 Without the stored procedures and functions (`--routines`), the backup leaves out `daily_return`
 and the other functions, and `event_returns` fails after a restore. Without the create schema
@@ -200,15 +220,15 @@ database picked by hand.
 1. Start fresh.
 2. Create the tables and load everything: `python run_pipeline.py --create-tables`
    (needs `SEC_USER_AGENT` in `.env`; see [Loading real data](#loading-real-data)).
-3. In Workbench, run `sql/02_calculations.sql`.
+3. Run `sql/02_calculations.sql`.
 4. Create the backend views: `python -m backend.setup_views`
 
 ### Test DB
 
 1. Start fresh.
 2. Create the tables: `python datacreator.py`
-3. In Workbench, run `sql/01_test_data.sql`, then `sql/02_calculations.sql`.
-4. In Workbench, run `sql/04_tests.sql`. **All 13 rows must say PASS.**
+3. Run `sql/01_test_data.sql`, then `sql/02_calculations.sql`.
+4. Run `sql/04_tests.sql` (with `-t` in the terminal). **All 13 rows must say PASS.**
 
 To run the whole of `03_queries.sql` on a Test DB, also run `python -m backend.setup_views`
 first: Queries 7 and 10 use the backend's `event_windows` view.
@@ -217,7 +237,7 @@ first: Queries 7 and 10 use the backend's `event_windows` view.
 
 1. Start fresh.
 2. Create the tables: `python datacreator.py`
-3. In Workbench, run `sql/02_calculations.sql` (its last line shows an empty report; that's fine).
+3. Run `sql/02_calculations.sql` (its last line shows an empty report; that's fine).
 4. Create the backend views and load the demo data:
    `python -m backend.setup_views`, then `python -m backend.seed_demo`
 
@@ -228,8 +248,8 @@ starting `999999`, and the website shows a "Demo data" badge while any are prese
 
 ## The sql/ files
 
-Run them **in Workbench**, in order **01 → 02 → 03 → 04**: open a file, then click
-**Execute All**.
+Run them in order **01 → 02 → 03 → 04**, in Workbench or the `mysql` terminal tool (see
+[How to read the steps](#databases)).
 
 | File | What it does | When |
 |---|---|---|
@@ -238,9 +258,9 @@ Run them **in Workbench**, in order **01 → 02 → 03 → 04**: open a file, th
 | `03_queries.sql` | Runs every query, each with its question. Queries 1–6 are graded and have "Expected with test data" comments | Any time after 02 |
 | `04_tests.sql` | Prints one row per check | Test DB only; every row must say **PASS** |
 
-> **`02_calculations.sql` must be run in Workbench (or the `mysql` client).** It uses
-> `DELIMITER`, which only the MySQL clients understand, so Python can't run it. The website needs
-> its `event_returns` view.
+> **`02_calculations.sql` must be run with Workbench or the `mysql` tool, not Python.** It uses
+> `DELIMITER`, which only the MySQL clients understand. The website needs its `event_returns`
+> view.
 
 `python -m backend.setup_views` creates the backend-only views (`price_index`, `event_windows`).
 Re-run it after editing `backend/sql/views.sql`. It never touches `event_returns`.
@@ -349,62 +369,23 @@ check for events less than two trading days apart before reading too much into o
 
 ---
 
-## Run the website
-
-The database must be filled first (the backup, or a Real, Test or Demo DB). Then use two
-terminals, both in the repo folder.
-
-**Terminal 1: the API**
-
-```powershell
-# Windows
-.\venv\Scripts\python.exe -m uvicorn backend.main:app --reload --port 8000
-```
-
-```bash
-# Mac or Linux
-./venv/bin/uvicorn backend.main:app --reload --port 8000
-```
-
-**Terminal 2: the website**
-
-```text
-cd frontend
-npm run dev
-```
-
-Open **http://localhost:5173**. The API's interactive docs are at http://localhost:8000/docs.
-Stop either one with Ctrl+C.
-
-PyCharm users can keep their own run configurations in `.run/`; that folder is ignored by git.
-
-### Pages
-
-- **Dashboard**: headline numbers and the average reaction by outcome
-- **Events**: every catalyst, with filters and sorting
-- **Event detail**: the stock vs XBI for 10 trading days either side, plus the trial or FDA
-  action and the SEC filing
-- **Companies / company profile**: price history with events marked, pipeline, FDA history,
-  filings
-- **Trials**: trials by phase, status and condition
-- **SQL Showcase**: every query in `sql/03_queries.sql`, graded ones first, each with its
-  question, its SQL and a button that runs it live
-
----
-
 ## Troubleshooting
 
+- **The terminal can't find `mysql`** ("not recognized" or "command not found"): use its full
+  path, or restore with Workbench instead.
+  - Windows: `& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p ...`
+  - Mac: `/usr/local/mysql/bin/mysql -u root -p ...`
+  - Linux: install the client, e.g. `sudo apt install mysql-client`.
+- **`Access denied for user 'root'`**: the password you typed for `mysql -p` (or the one in
+  `.env`) is wrong.
 - **`WARNING: event_returns is missing`** from `setup_views`, or pages show errors: run
-  `sql/02_calculations.sql` in Workbench (not needed after restoring the backup).
+  `sql/02_calculations.sql` (not needed after restoring the backup).
 - **"Couldn't load this data. Unexpected token '<'"** on every page: the website can't reach the
   API. Check that Terminal 1 is running. If you switched git branches while `npm run dev` was
   running, stop it with Ctrl+C and start it again.
 - **`address already in use`** or **`only one usage of each socket address`**: an old API or
   website is still running. Close its terminal, or stop the process using port 8000 or 5173.
-- **`DB_PASSWORD is not set`**: create `.env` in the repo folder (see [Setup](#setup)).
-- **`Access denied for user 'root'`**: the password in `.env` (or the one you typed for
-  `mysql -p`) is wrong.
+- **`DB_PASSWORD is not set`**: create `.env` in the repo folder (see
+  [Run the website](#run-the-website)).
 - **`Max retries exceeded ... api.fda.gov`** while loading data: openFDA's servers are having
   trouble. Wait a few minutes, start fresh and rerun the pipeline.
-- **`mysql` isn't recognized** (Windows): use the full path to `mysql.exe`, or restore the backup
-  in Workbench instead.
