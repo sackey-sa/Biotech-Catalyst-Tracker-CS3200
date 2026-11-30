@@ -13,8 +13,10 @@
 --   -- graded: yes | no
 -- Only "graded: yes" queries go in the queries PDF.
 --
--- "Abnormal return" = the stock's move minus XBI's move that day:
--- the part of the move caused by the company's own news.
+-- "Abnormal return" = the stock's move minus XBI's move over the
+-- event's window: the part of the move caused by the company's own
+-- news. The window is 1 trading day for trial readouts and 2 for
+-- FDA decisions, whose time of day isn't known (02_calculations.sql).
 -- "Move size" = the abnormal return ignoring up or down, so a
 -- big drop and a big jump both count as big.
 -- =============================================================
@@ -28,44 +30,47 @@ USE biotech_catalyst;
 -- question: Which FDA approvals produced the largest abnormal returns?
 -- graded: yes
 --
--- Calculates every daily return from prices with LAG (today's
--- price vs. the previous trading day's), then joins those returns
+-- Calculates each approval's 2-day return straight from prices:
+-- LAG finds the close before the approval day and LEAD the close
+-- on the day after it, so the window covers news that came out
+-- during the session or after the close. Those returns are joined
 -- twice: once for the company's stock, once for XBI.
 -- -------------------------------------------------------------
-WITH daily_returns AS (
+WITH two_day_returns AS (
   SELECT
     security_id,
     trade_date,
-    adjusted_close
+    LEAD(adjusted_close) OVER (PARTITION BY security_id ORDER BY trade_date)
       / LAG(adjusted_close) OVER (PARTITION BY security_id ORDER BY trade_date)
-      - 1 AS daily_return
+      - 1 AS two_day_return
   FROM prices
 )
 SELECT
   c.name                                                 AS company,
   d.brand_name                                           AS drug,
   e.trading_day,
-  ROUND(stock_day.daily_return * 100, 2)                 AS stock_pct,
-  ROUND(xbi_day.daily_return   * 100, 2)                 AS xbi_pct,
-  ROUND((stock_day.daily_return - xbi_day.daily_return) * 100, 2) AS abnormal_pct
+  ROUND(stock_win.two_day_return * 100, 2)               AS stock_pct,
+  ROUND(xbi_win.two_day_return   * 100, 2)               AS xbi_pct,
+  ROUND((stock_win.two_day_return - xbi_win.two_day_return) * 100, 2) AS abnormal_pct
 FROM events e
-JOIN fda_actions   fa        ON fa.fda_action_id = e.fda_action_id
-JOIN drugs         d         ON d.drug_id        = fa.drug_id
-JOIN companies     c         ON c.company_id     = e.company_id
-JOIN securities    stock     ON stock.company_id = e.company_id
-JOIN securities    xbi       ON xbi.ticker       = 'XBI'
-JOIN daily_returns stock_day ON stock_day.security_id = stock.security_id
-                            AND stock_day.trade_date  = e.trading_day
-JOIN daily_returns xbi_day   ON xbi_day.security_id   = xbi.security_id
-                            AND xbi_day.trade_date    = e.trading_day
+JOIN fda_actions     fa        ON fa.fda_action_id = e.fda_action_id
+JOIN drugs           d         ON d.drug_id        = fa.drug_id
+JOIN companies       c         ON c.company_id     = e.company_id
+JOIN securities      stock     ON stock.company_id = e.company_id
+JOIN securities      xbi       ON xbi.ticker       = 'XBI'
+JOIN two_day_returns stock_win ON stock_win.security_id = stock.security_id
+                              AND stock_win.trade_date  = e.trading_day
+JOIN two_day_returns xbi_win   ON xbi_win.security_id   = xbi.security_id
+                              AND xbi_win.trade_date    = e.trading_day
 WHERE e.outcome = 'approved'
 ORDER BY abnormal_pct DESC;
 
 -- Expected with test data:
 --   company       drug       trading_day  stock_pct  xbi_pct  abnormal_pct
---   Acme Bio      Acmezumab  2024-03-11      11.97     1.99          9.98
---   Gamma Pharma  Gammanib   2024-03-12       0.99    -0.98          1.97
---   Gamma Pharma  Gammavir   2024-03-13       0.39     0.49         -0.10
+--   Acme Bio      Acmezumab  2024-03-11      10.15     1.00          9.15
+--   Gamma Pharma  Gammanib   2024-03-12       1.39    -0.49          1.87
+--   Gamma Pharma  Gammavir   2024-03-13      -7.84    -0.49         -7.35
+-- (Gammavir's window, March 13-14, includes Gamma's failed trial on the 14th.)
 
 
 -- -------------------------------------------------------------
@@ -93,8 +98,8 @@ ORDER BY avg_move_size_pct DESC;
 
 -- Expected with test data:
 --   news_type  events  avg_abnormal_pct  avg_move_size_pct
---   bad news        2            -25.62              25.62
---   good news       3              3.95               4.02
+--   bad news        2            -25.87              25.87
+--   good news       3              1.22               6.12
 
 
 -- -------------------------------------------------------------
@@ -127,9 +132,9 @@ ORDER BY approved_drugs, avg_move_size_pct DESC;
 
 -- Expected with test data:
 --   company            approved_drugs  events  avg_move_size_pct
---   Beta Therapeutics               0       1              44.02
---   Acme Bio                        1       1               9.98
---   Gamma Pharma                    2       3               3.10
+--   Beta Therapeutics               0       1              44.51
+--   Acme Bio                        1       1               9.15
+--   Gamma Pharma                    2       3               5.48
 -- (Gamma's GX-204 is only in a trial, so it isn't counted.)
 
 
@@ -153,8 +158,8 @@ ORDER BY approved_drugs, avg_move_size_pct DESC;
 -- trial. openFDA and ClinicalTrials.gov often name the same drug
 -- differently (a brand name like JOURNAVX vs. a chemical name or a
 -- development code like VX-548), so they end up as separate drug rows
--- and some approvals have no phase. On the real data so far, 4 of the
--- 11 approvals match a trial.
+-- and some approvals have no phase. On the real data (36 companies,
+-- from 2015), 22 of the 96 approvals with prices match a trial.
 -- -------------------------------------------------------------
 SELECT
   phase,
@@ -186,7 +191,7 @@ ORDER BY phase;
 -- Expected with test data:
 --   phase   events  avg_move_size_pct
 --   PHASE2       1               7.22
---   PHASE3       3               4.02
+--   PHASE3       3               6.12
 -- (Beta's rejection has no trial or FDA record, so it isn't counted.)
 
 
@@ -217,9 +222,9 @@ ORDER BY phase3.phase3_trials DESC, c.name;
 
 -- Expected with test data:
 --   company            phase3_trials  avg_move_size_pct
---   Gamma Pharma                   2               3.10
---   Acme Bio                       1               9.98
---   Beta Therapeutics              1              44.02
+--   Gamma Pharma                   2               5.48
+--   Acme Bio                       1               9.15
+--   Beta Therapeutics              1              44.51
 
 
 -- -------------------------------------------------------------
@@ -250,8 +255,9 @@ ORDER BY ABS(er.abnormal_return) DESC;
 
 -- Expected with test data:
 --   event_id  company_name       outcome   trading_day  abnormal_pct  threshold_pct
---          2  Beta Therapeutics  rejected  2024-03-12         -44.02           2.00
---          1  Acme Bio           approved  2024-03-11           9.98           2.00
+--          2  Beta Therapeutics  rejected  2024-03-12         -44.51           2.00
+--          1  Acme Bio           approved  2024-03-11           9.15           2.00
+--          6  Gamma Pharma       approved  2024-03-13          -7.35           2.00
 --          5  Gamma Pharma       negative  2024-03-14          -7.22           2.00
 
 
@@ -261,22 +267,23 @@ ORDER BY ABS(er.abnormal_return) DESC;
 -- question: For each kind of catalyst (FDA decision or trial readout) and each outcome, how many events were there, and how much did the stock beat or trail the XBI biotech index on the day and over the following week?
 -- graded: no
 --
--- 1-day returns come from event_returns; 5-day returns from the
--- backend's event_windows view. Events with a missing price are
+-- Event-window returns (1 day, or 2 for FDA decisions) come from
+-- event_returns; 5-day returns from the backend's event_windows
+-- view. Events with a missing price are
 -- counted but left out of the averages.
 -- -------------------------------------------------------------
 SELECT r.event_type,
        r.outcome,
        COUNT(*)                                  AS events,
-       ROUND(AVG(r.stock_return) * 100, 2)       AS avg_stock_move_1d_pct,
-       ROUND(AVG(r.abnormal_return) * 100, 2)    AS avg_abnormal_1d_pct,
+       ROUND(AVG(r.stock_return) * 100, 2)       AS avg_stock_move_window_pct,
+       ROUND(AVG(r.abnormal_return) * 100, 2)    AS avg_abnormal_window_pct,
        ROUND(AVG(w.abnormal_return_5d) * 100, 2) AS avg_abnormal_5d_pct,
-       ROUND(MIN(r.abnormal_return) * 100, 2)    AS worst_1d_pct,
-       ROUND(MAX(r.abnormal_return) * 100, 2)    AS best_1d_pct
+       ROUND(MIN(r.abnormal_return) * 100, 2)    AS worst_window_pct,
+       ROUND(MAX(r.abnormal_return) * 100, 2)    AS best_window_pct
 FROM event_returns r
 LEFT JOIN event_windows w ON w.event_id = r.event_id
 GROUP BY r.event_type, r.outcome
-ORDER BY r.event_type, avg_abnormal_1d_pct DESC;
+ORDER BY r.event_type, avg_abnormal_window_pct DESC;
 
 
 -- -------------------------------------------------------------

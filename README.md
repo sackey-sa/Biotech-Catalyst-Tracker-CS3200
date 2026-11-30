@@ -16,7 +16,10 @@ biotech index's move, from the close before the news.
 | `sql/04_tests.sql` | Checks against the hand-worked answers. Every row must say PASS |
 | `backend/` | FastAPI read-only API for the frontend |
 | `backend/sql/views.sql` | Backend-only views: `price_index` and `event_windows` (5-day returns) |
-| `backend/seed_demo.py` | Fills the database with **fictional** demo data until the real loaders exist |
+| `backend/seed_demo.py` | Fills the database with **fictional** demo data |
+| `run_pipeline.py`, `pipeline/` | Loads real data from SEC EDGAR, openFDA, ClinicalTrials.gov and Yahoo Finance |
+| `data/companies.csv`, `data/manual_events.csv` | The companies to load, and press-release events entered by hand |
+| `price_loader.py` | Standalone Yahoo Finance price loader |
 | `frontend/` | React + TypeScript app (Vite, React Router, TanStack Query, Recharts, Tailwind) |
 | `docs/eer.png`, `docs/presentation.pdf` | EER diagram and presentation |
 
@@ -61,6 +64,10 @@ About `.env`:
   default, and Python then fails with `UnicodeDecodeError`. Use the `Set-Content` line above or
   any text editor (saved as UTF-8).
 - Without `DB_PASSWORD` the app stops with `DB_PASSWORD is not set`.
+- To load real data, also add `SEC_USER_AGENT=Your Name your.email@northeastern.edu`. The SEC
+  requires a name and email on every request.
+- Optional: `PIPELINE_START_DATE=2015-01-01` (earliest date for filings, prices and events) and
+  `DATABASE_URL=...` (use a different database instead of the local MySQL one).
 
 Then create a database. See [Databases](#databases) for which data to load.
 
@@ -94,12 +101,13 @@ the whole file.
 
 Everything uses one database called `biotech_catalyst`. Fill it with **one** kind of data:
 
-| | Test DB | Demo DB |
-|---|---|---|
-| Data | `sql/01_test_data.sql`: 3 companies, 6 events | `backend/seed_demo.py`: 8 fictional companies, 2 years of prices |
-| For | `04_tests.sql` and checking queries by hand | Trying the app with realistic-looking data |
+| | Test DB | Demo DB | Real DB |
+|---|---|---|---|
+| Data | `sql/01_test_data.sql`: 3 companies, 6 events | `backend/seed_demo.py`: 8 fictional companies, 2 years of prices | `run_pipeline.py`: the companies in `data/companies.csv` |
+| For | `04_tests.sql` and checking queries by hand | Trying the app with realistic-looking data | The real analysis and the queries PDF |
 
-> **Never load `seed_demo.py` and `sql/01_test_data.sql` into the same database.**
+> **Never load two kinds of data into the same database.** In particular, never load
+> `seed_demo.py` and `sql/01_test_data.sql` together, and never load either into the Real DB.
 > `04_tests.sql` expects only the test data (it uses fixed IDs, like XBI = security 3), and both
 > create an XBI security. `seed_demo.py` refuses to run if the database already has companies.
 
@@ -134,8 +142,97 @@ CREATE DATABASE biotech_catalyst;
 `seed_demo.py --reset` replaces the demo data and `--clear` removes it. Demo companies have CIKs
 starting `999999`, and the app shows a "Demo data" badge while any are present.
 
+**Real DB**
+
+1. Start fresh (above).
+2. Create the tables and load everything. This needs `SEC_USER_AGENT` in `.env`; see
+   [Loading real data](#loading-real-data).
+
+   ```powershell
+   .\venv\Scripts\python.exe run_pipeline.py --create-tables
+   ```
+
+   Mac/Linux: `./venv/bin/python run_pipeline.py --create-tables`
+3. In Workbench, run `sql/02_calculations.sql`.
+4. Create the backend views: `.\venv\Scripts\python.exe -m backend.setup_views`
+
 Re-run `setup_views` after editing `backend/sql/views.sql`. It only creates `price_index` and
 `event_windows`, and never touches the team's `event_returns`.
+
+## Loading real data
+
+`run_pipeline.py` pulls each source and writes it to the database.
+
+```powershell
+.\venv\Scripts\python.exe run_pipeline.py --create-tables   # create tables and run every step
+.\venv\Scripts\python.exe run_pipeline.py trials prices     # run only some steps
+```
+
+Mac/Linux: `./venv/bin/python run_pipeline.py --create-tables`
+
+Steps run in this order. Each one is safe to re-run because rows are upserted, never duplicated.
+
+| Step | Source | Tables |
+|---|---|---|
+| `companies` | `data/companies.csv` + SEC ticker→CIK lookup | companies, company_aliases, securities (incl. XBI) |
+| `filings` | SEC EDGAR submissions API | filings (8-K, 8-K/A) |
+| `fda` | openFDA drugsfda (ORIG submissions only) | fda_actions, drugs |
+| `trials` | ClinicalTrials.gov API v2 (by lead sponsor) | trials, conditions, trial_conditions, drugs, trial_drugs |
+| `prices` | yfinance | prices |
+| `events` | FDA approvals + FDA rejections (openFDA complete response letters) + `data/manual_events.csv` | events |
+
+### Code layout
+
+- `pipeline/sources/`: one API client per source. They return plain dicts and contain no database code.
+- `pipeline/loaders/`: map API output to `company_id` and write it to the tables.
+- `pipeline/normalize.py`: name, date, and intervention cleaning.
+
+### Adding companies
+
+Add a row to `data/companies.csv`:
+
+- `ctgov_sponsors`: the lead-sponsor search term for ClinicalTrials.gov.
+- `openfda_prefixes`: the first word of the openFDA `sponsor_name`, e.g. `VERTEX` matches "VERTEX PHARMS INC".
+
+Use `|` to separate multiple values. Every spelling seen in a source is recorded in `company_aliases`.
+
+### Manual events (press releases)
+
+`data/manual_events.csv` holds trial readouts, which no API provides, and any FDA rejection missing from openFDA's published letters. One row per event:
+
+| column | notes |
+|---|---|
+| `ticker` | must be in companies.csv |
+| `event_type` | `trial_readout` or `fda_decision` |
+| `outcome` | `approved`, `rejected`, `positive`, `negative`, `mixed` |
+| `event_timestamp` | ISO time from the press release, e.g. `2024-02-05T07:00`. No offset means US/Eastern. A time of day is required. |
+| `nct_number` / `application_number` | optional subject (at most one), must already be loaded |
+| `accession_number` / `source_url` | evidence (at least one) |
+
+### Event timing
+
+Timestamps are stored in UTC. For manual events (press releases with a time), `trading_day` is the first trading day (from XBI price history) whose close reflects the news:
+
+- before 16:00 ET on a trading day → that day
+- at or after 16:00 ET, or on a weekend or holiday → the next trading day
+
+openFDA gives approval dates without times, and approvals are announced both during the session and after the close. So for approvals, `trading_day` is the first trading day on or after the approval date, and `sql/02_calculations.sql` measures **every FDA decision over a 2-day window**: that day plus the next trading day. Trial readouts use a 1-day window. `event_returns.window_days` says which applies.
+
+Why: picking a single day from 8-K timing missed three of the four biggest approval moves in our data. Aduhelm (+34% on the approval day), Vyondys 53 (+31% the day after) and Ingrezza (+24% the day after) were all measured two days late, because the 8-K was filed late or was about something else.
+
+The pipeline links an 8-K as evidence only if it was accepted on the approval date itself, and uses its time as `event_timestamp`; otherwise the timestamp is the approval date at 16:00 ET.
+
+A 2-day window can also pick up other news from the same company the next day. Check for events less than two trading days apart before reading too much into one result.
+
+### Known limitations
+
+- openFDA drugsfda leaves out vaccines and other CBER biologics.
+- FDA rejections come from openFDA's complete response letters (`transparency/crl`), which the FDA began publishing in 2025, back to 2002. Each letter becomes a `rejected` `fda_decision` event, with the letter's PDF as `source_url`. Letters for supplements (new uses of approved drugs) are skipped, like supplements on the approvals side. Two letters for one company on the same day become one event.
+- Rejection events are not linked to `fda_actions`. That table allows one row per application, and a drug rejected first and approved later already has its approval row, which owns its single event. The app shows the application number from the letter's file name instead.
+- A letter's date is when the FDA sent it, which is usually but not always the day the company announced it. The 2-day window covers announcements on the next trading day.
+- Only letters the FDA has published are included. Companies sometimes announce rejections the FDA hasn't published yet; add those to `manual_events.csv`, but don't enter one that's already loaded from openFDA, or it will be counted twice.
+- Two approvals for the same company at the same timestamp collapse to one event, because of the `no_duplicate_events` constraint. A warning is logged.
+- Trial intervention names are stored as ClinicalTrials.gov reports them, apart from placebo filtering.
 
 ## Run the app
 

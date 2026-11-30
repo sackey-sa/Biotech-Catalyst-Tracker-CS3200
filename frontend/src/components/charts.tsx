@@ -41,18 +41,25 @@ export function ReactionChart({ data, ticker }: { data: WindowPoint[]; ticker: s
   )
 }
 
-/** Average 1-day abnormal return per outcome, one bar each. */
+/** Average event-window abnormal return per outcome, one bar each. */
 export function OutcomeBars({ data, onSelect }: { data: OutcomeSummary[]; onSelect?: (row: OutcomeSummary) => void }) {
   const rows = data.map((d) => ({
     ...d,
     label: `${outcomeLabel(d.outcome)} · ${EVENT_TYPE_LABEL[d.event_type].split(' ')[0]}`,
     value: (d.avg_abnormal_1d ?? 0) * 100,
   })).sort((a, b) => b.value - a.value)
+  // Axis padded past the longest bar so the value labels outside the bars fit, with round ticks.
+  const values = rows.map((r) => r.value)
+  const step = Math.max(...values.map(Math.abs), 1) > 30 ? 10 : 5
+  const lo = Math.floor((Math.min(0, ...values) * 1.4) / step) * step
+  const hi = Math.ceil((Math.max(0, ...values) * 1.4) / step) * step
+  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step)
   return (
     <ResponsiveContainer width="100%" height={Math.max(180, rows.length * 46)}>
       <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 48, bottom: 4, left: 8 }}>
         <CartesianGrid stroke="var(--grid)" horizontal={false} />
-        <XAxis type="number" {...axis} tickFormatter={(v: number) => `${v > 0 ? '+' : ''}${v.toFixed(0)}%`} />
+        <XAxis type="number" {...axis} tickFormatter={(v: number) => `${v > 0 ? '+' : ''}${v.toFixed(0)}%`}
+          domain={[lo, hi]} ticks={ticks} />
         <YAxis type="category" dataKey="label" {...axis} width={128} />
         <ReferenceLine x={0} stroke="var(--muted)" />
         <Tooltip
@@ -60,14 +67,23 @@ export function OutcomeBars({ data, onSelect }: { data: OutcomeSummary[]; onSele
           cursor={{ fill: 'var(--surface-2)' }}
           formatter={(_v, _n, item) => {
             const r = item.payload as OutcomeSummary
-            return [`${pct(r.avg_abnormal_1d)} day 1 · ${pct(r.avg_abnormal_5d)} 5-day · ${r.events} events`, 'Avg vs XBI']
+            return [`${pct(r.avg_abnormal_1d)} event window · ${pct(r.avg_abnormal_5d)} 5-day · ${r.events} events`, 'Avg vs XBI']
           }}
         />
         <Bar isAnimationActive={false}
           dataKey="value"
           radius={4}
           barSize={22}
-          label={{ position: 'right', fontSize: 12, fill: 'var(--text)', formatter: (v: unknown) => pct(Number(v) / 100) }}
+          label={(p: { x?: number | string; y?: number | string; width?: number | string; height?: number | string; value?: unknown }) => {
+            // Put the label past the bar's outer end: right of positive bars, left of negative ones.
+            const x = Number(p.x ?? 0), w = Number(p.width ?? 0), y = Number(p.y ?? 0), h = Number(p.height ?? 0)
+            const v = Number(p.value ?? 0)
+            const left = Math.min(x, x + w), right = Math.max(x, x + w)
+            return (
+              <text x={v < 0 ? left - 6 : right + 6} y={y + h / 2} dy={4} fontSize={12} fill="var(--text)"
+                textAnchor={v < 0 ? 'end' : 'start'}>{pct(v / 100)}</text>
+            )
+          }}
           onClick={onSelect ? (d) => onSelect(d.payload as OutcomeSummary) : undefined}
           style={onSelect ? { cursor: 'pointer' } : undefined}
         >

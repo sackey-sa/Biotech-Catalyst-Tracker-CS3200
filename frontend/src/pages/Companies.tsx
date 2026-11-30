@@ -21,7 +21,7 @@ export default function Companies() {
                 <Th right>Trials</Th>
                 <Th right>FDA actions</Th>
                 <Th right>Events</Th>
-                <Th right>Avg day-1 vs XBI</Th>
+                <Th right>Avg vs XBI, event window</Th>
                 <Th right>Last close</Th>
               </tr>
             </thead>

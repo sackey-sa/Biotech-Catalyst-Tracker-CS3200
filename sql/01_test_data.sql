@@ -55,6 +55,7 @@ INSERT IGNORE INTO prices (security_id, trade_date, close, adjusted_close, volum
   (2, '2024-03-08', 41.00, 41.00,  800000),
   (2, '2024-03-11', 40.00, 40.00,  900000),
   (2, '2024-03-12', 22.00, 22.00, 5400000),   -- rejection
+  (2, '2024-03-13', 22.00, 22.00, 2100000),   -- day 2 of the rejection's window (flat)
   -- XBI
   (3, '2024-03-07', 89.80, 89.80, 8000000),
   (3, '2024-03-08', 90.30, 90.30, 8200000),
@@ -155,11 +156,14 @@ INSERT IGNORE INTO events (event_id, company_id, event_type, outcome, event_time
 
 
 -- -------------------------------------------------------------
--- Expected abnormal returns (stock's move - XBI's move):
---   1  Acme approved      11.97 - 1.99    =   9.98%
---   2  Beta rejected     -45.00 - (-0.98) = -44.02%
---   3  Acme readout       missing price
---   4  Gamma approved      0.99 - (-0.98) =   1.97%
---   5  Gamma failed trial -8.20 - (-0.98) =  -7.22%
---   6  Gamma approved      0.39 - 0.49    =  -0.10%
+-- Expected abnormal returns (stock's move - XBI's move).
+-- FDA decisions use a 2-day window (event day + next trading day),
+-- trial readouts 1 day; see 02_calculations.sql.
+--   1  Acme approved      Mar 11-12   10.15 - 1.00    =   9.15%
+--   2  Beta rejected      Mar 12-13  -45.00 - (-0.49) = -44.51%
+--   3  Acme readout       Mar 13      missing price
+--   4  Gamma approved     Mar 12-13    1.39 - (-0.49) =   1.87%
+--   5  Gamma failed trial Mar 14      -8.20 - (-0.98) =  -7.22%
+--   6  Gamma approved     Mar 13-14   -7.84 - (-0.49) =  -7.35%
+--      (window includes the failed trial on Mar 14)
 -- -------------------------------------------------------------

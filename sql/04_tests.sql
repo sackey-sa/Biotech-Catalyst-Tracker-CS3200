@@ -31,25 +31,28 @@ FROM (
 
   UNION ALL
 
-  -- 2. Weekend skip: ACME 24.50 / 21.88 - 1 = 11.97%
+  -- 2. Weekend skip: ACME Monday 24.50 / Friday 21.88 - 1 = 11.97%
   SELECT 'Monday compares to Friday (ACME +11.97%)',
          '11.97',
-         CAST(ROUND(stock_return * 100, 2) AS CHAR)
-  FROM event_returns WHERE event_id = 1
+         CAST(ROUND(daily_return(1, '2024-03-11') * 100, 2) AS CHAR)
 
   UNION ALL
 
-  -- 3. Good news: 11.97% - 1.99% = 9.98%
-  SELECT 'Acme approval abnormal return is +9.98%',
-         '9.98',
+  -- 3. Good news, 2-day window (FDA decisions): Monday March 11 + Tuesday March 12
+  --    ACME 24.10 / 21.88 - 1 = 10.15%, XBI 91.20 / 90.30 - 1 = 1.00%
+  --    10.15% - 1.00% = 9.15%
+  SELECT 'Acme approval abnormal return is +9.15% (2-day window)',
+         '9.15',
          CAST(ROUND(abnormal_return * 100, 2) AS CHAR)
   FROM event_returns WHERE event_id = 1
 
   UNION ALL
 
-  -- 4. Bad news: -45.00% - (-0.98%) = -44.02%
-  SELECT 'Beta rejection abnormal return is -44.02%',
-         '-44.02',
+  -- 4. Bad news, 2-day window: March 12 + 13
+  --    BETA 22.00 / 40.00 - 1 = -45.00%, XBI 91.65 / 92.10 - 1 = -0.49%
+  --    -45.00% - (-0.49%) = -44.51%
+  SELECT 'Beta rejection abnormal return is -44.51% (2-day window)',
+         '-44.51',
          CAST(ROUND(abnormal_return * 100, 2) AS CHAR)
   FROM event_returns WHERE event_id = 2
 
@@ -73,9 +76,10 @@ FROM (
 
   -- ---------------- Queries ----------------
 
-  -- 7. Query 2: bad news average move size = (44.02 + 7.22) / 2 = 25.62%
-  SELECT 'Query 2: bad news moves 25.62% on average',
-         '25.62',
+  -- 7. Query 2: bad news average move size = (44.51 + 7.22) / 2 = 25.87%
+  --    (exact: (44.5114 + 7.2211) / 2 = 25.866, rounds to 25.87)
+  SELECT 'Query 2: bad news moves 25.87% on average',
+         '25.87',
          CAST(ROUND(AVG(ABS(abnormal_return)) * 100, 2) AS CHAR)
   FROM event_returns
   WHERE outcome IN ('rejected', 'negative')
@@ -102,9 +106,12 @@ FROM (
 
   UNION ALL
 
-  -- 10. Query 6: three events beat twice XBI's average move (2.00%)
-  SELECT 'Query 6: 3 events beat twice the sector move',
-         '3',
+  -- 10. Query 6: four events beat twice XBI's average move (2.00%):
+  --     Acme approval 9.15, Beta rejection 44.51, Gamma failed trial 7.22,
+  --     and Gamma's second approval 7.35 (its 2-day window, March 13-14,
+  --     includes the failed trial the next day; see 02_calculations.sql)
+  SELECT 'Query 6: 4 events beat twice the sector move',
+         '4',
          CAST(COUNT(*) AS CHAR)
   FROM event_returns er
   WHERE ABS(er.abnormal_return) > 2 * (
