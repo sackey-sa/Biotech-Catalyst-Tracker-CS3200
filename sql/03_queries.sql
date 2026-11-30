@@ -81,6 +81,11 @@ ORDER BY abnormal_pct DESC;
 --
 -- Groups events into good news (approved, positive results) and
 -- bad news (rejected, negative results), then compares them.
+--
+-- Outlier: Scholar Rock's SAPPHIRE readout (+363%, Oct 2024) is in
+-- good news. On the real data (36 companies, from 2015), good news
+-- has an average abnormal return of +8.76% and an average move size
+-- of 12.64% with it, and +4.68% and 8.61% without it.
 -- -------------------------------------------------------------
 SELECT
   CASE
@@ -160,6 +165,10 @@ ORDER BY approved_drugs, avg_move_size_pct DESC;
 -- development code like VX-548), so they end up as separate drug rows
 -- and some approvals have no phase. On the real data (36 companies,
 -- from 2015), 22 of the 86 approvals with prices match a trial.
+--
+-- Outlier: Scholar Rock's SAPPHIRE readout (+363%, Oct 2024) is a
+-- Phase 3 result. On the real data, Phase 3 has an average move size
+-- of 33.11% with it and 15.74% without it.
 -- -------------------------------------------------------------
 SELECT
   phase,
@@ -373,13 +382,14 @@ LIMIT 10;
 -- decision and had not completed by then. 5-day returns come from
 -- the backend's event_windows view. Approvals without prices (e.g. a
 -- company not yet listed in the US at the time) are skipped.
+-- Approvals are measured over a 2-day window (see 02_calculations.sql).
 -- -------------------------------------------------------------
 SELECT c.name                                       AS company,
        s.ticker,
        COALESCE(d.brand_name, d.active_ingredient)  AS drug,
        fa.application_number,
        fa.action_date,
-       ROUND(r.abnormal_return * 100, 2)            AS abnormal_1d_pct,
+       ROUND(r.abnormal_return * 100, 2)            AS abnormal_2d_pct,
        ROUND(w.abnormal_return_5d * 100, 2)         AS abnormal_5d_pct,
        (SELECT COUNT(*)
           FROM trials t
