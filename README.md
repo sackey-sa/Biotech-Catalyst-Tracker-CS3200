@@ -181,6 +181,41 @@ starting `999999`, and the app shows a "Demo data" badge while any are present.
 Re-run `setup_views` after editing `backend/sql/views.sql`. It only creates `price_index` and
 `event_windows`, and never touches the team's `event_returns`.
 
+## Restoring the database backup
+
+The backup (`projectbackup.sql`, handed in with the project, not stored in this repo) is a
+complete Real DB: all 12 tables with their data, the views (`event_returns`, `price_index`,
+`event_windows`), and the functions and procedure from `02_calculations.sql`. Restoring it
+replaces the pipeline, `02_calculations.sql` and `setup_views`; nothing else needs to run.
+
+1. In Workbench, open the file (File → Open SQL Script → `projectbackup.sql`) and click
+   **Execute All**. It creates the `biotech_catalyst` database if needed and selects it.
+   (Or use Server → Data Import → Import from Self-Contained File.)
+2. Check it worked:
+
+   ```sql
+   SELECT COUNT(*) FROM events;           -- 141
+   CALL compute_abnormal_returns(NULL);    -- every event with its abnormal return
+   ```
+
+3. Run `sql/03_queries.sql` in Workbench, or start the app ([Run the app](#run-the-app)). The
+   app also needs `.env` with your `DB_PASSWORD` (see [Setup](#setup-once)).
+
+> Restoring replaces every table in `biotech_catalyst`. It's real data, so don't restore it
+> into a database you're using as a Test DB.
+
+**Making a new backup** (after a fresh Real DB load):
+
+- Workbench: Server → Data Export, select `biotech_catalyst`, and tick **Dump Stored
+  Procedures and Functions** and **Include Create Schema**. Then choose Export to
+  Self-Contained File.
+- Command line: `mysqldump -u root -p --routines --databases biotech_catalyst > projectbackup.sql`
+
+Without the stored procedures and functions option (`--routines`), the backup leaves out
+`daily_return` and the other functions, and `event_returns` fails after a restore. Without
+Include Create Schema (`--databases`), there's no `CREATE DATABASE` / `USE` line, so you'd
+have to pick the target database by hand when importing.
+
 ## Loading real data
 
 `run_pipeline.py` pulls each source and writes it to the database.
