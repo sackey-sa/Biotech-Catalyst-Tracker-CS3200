@@ -1,3 +1,6 @@
+# Earlier standalone price loader, kept for reference. It has been replaced by the
+# pipeline's price step (pipeline/loaders/prices.py, run by run_pipeline.py), and
+# nothing imports this file.
 """Download and load historical stock prices from Yahoo Finance."""
 
 from datetime import date

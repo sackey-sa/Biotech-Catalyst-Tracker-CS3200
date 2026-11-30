@@ -5,7 +5,29 @@ companies, their trials (ClinicalTrials.gov), FDA actions (openFDA), SEC filings
 prices in MySQL, then measures each event's **abnormal return**: the stock's move minus the XBI
 biotech index's move, from the close before the news.
 
-## Layout
+## Project structure
+
+| Folder or file | What it's for |
+|---|---|
+| `backend/` | FastAPI read-only API for the website, the backend-only SQL views, and the demo data generator |
+| `data/` | Hand-maintained inputs for the pipeline: the companies to load and press-release events |
+| `docs/` | EER diagram and presentation |
+| `frontend/` | The website: React + TypeScript app (Vite) |
+| `pipeline/` | Data loaders for SEC EDGAR, openFDA, ClinicalTrials.gov, Yahoo Finance and events |
+| `scripts/` | One-off and older helper scripts that nothing else depends on |
+| `sql/` | Test data, calculations, all queries and tests, run in Workbench in order 01 → 04 |
+| `.gitignore` | Files git ignores: `.env`, `venv/`, `node_modules/`, `.run/` and caches |
+| `README.md` | This file: setup, how to run everything, and known limitations |
+| `database.py` | Database connection (reads `DB_PASSWORD` or `DATABASE_URL` from `.env`) |
+| `datacreator.py` | Creates the 12 tables, used for the Test and Demo DBs |
+| `models.py` | The schema: the 12 tables as SQLAlchemy models |
+| `requirements.txt` | Python packages |
+| `run_pipeline.py` | Runs the data loaders, in order, to build the Real DB |
+
+Not in git, but on your machine after setup: `.env` (your passwords, never committed), `venv/`
+(Python packages), `frontend/node_modules/` (website packages) and, for PyCharm users, `.run/`.
+
+### Key files
 
 | Path | What it is |
 |---|---|
@@ -19,7 +41,7 @@ biotech index's move, from the close before the news.
 | `backend/seed_demo.py` | Fills the database with **fictional** demo data |
 | `run_pipeline.py`, `pipeline/` | Loads real data from SEC EDGAR, openFDA, ClinicalTrials.gov and Yahoo Finance |
 | `data/companies.csv`, `data/manual_events.csv` | The companies to load, and press-release events entered by hand |
-| `price_loader.py` | Standalone Yahoo Finance price loader |
+| `scripts/price_loader.py` | Earlier standalone Yahoo Finance price loader, replaced by the pipeline's price step |
 | `frontend/` | React + TypeScript app (Vite, React Router, TanStack Query, Recharts, Tailwind) |
 | `docs/eer.png`, `docs/presentation.pdf` | EER diagram and presentation |
 
@@ -257,7 +279,7 @@ npm run dev
 Open http://localhost:5173. The API's interactive docs are at http://localhost:8000/docs.
 Stop either one with Ctrl+C.
 
-In PyCharm, the **Full stack** run configuration (in `.run/`) starts both.
+PyCharm users can keep their own run configurations in `.run/`; that folder is ignored by git, so each person sets up their own.
 
 ## Pages
 
