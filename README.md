@@ -71,20 +71,22 @@ The tests in `sql/04_tests.sql` run on a small fake data set rather than the bac
 
 ## Run the website
 
-The database must be filled first: restore the backup ([For graders](#for-graders), step 1), or
-build a database as in [Databases](#databases). You also need **Python 3.12** and
-**Node 20 or newer**. Run every command in the repo folder.
+The database must be filled first. The quickest way, for teammates too, is to restore the
+backup ([For graders](#for-graders), step 1) instead of rerunning the pipeline; or build a
+database as in [Databases](#databases). You also need **Python 3.12** and **Node 20 or newer**.
+Run every command in the repo folder.
 
 ### One time: set up
 
 | Step | Windows (PowerShell) | Mac or Linux |
 |---|---|---|
 | 1. Python packages | `python -m venv venv`<br>`.\venv\Scripts\python.exe -m pip install -r requirements.txt` | `python3 -m venv venv`<br>`./venv/bin/pip install -r requirements.txt` |
-| 2. Your MySQL password | `Set-Content -Path .env -Value "DB_PASSWORD=your-password" -Encoding ascii` | `printf 'DB_PASSWORD=your-password\n' > .env` |
+| 2. Your settings file | `Copy-Item .env.example .env` | `cp .env.example .env` |
 | 3. Website packages | `cd frontend`<br>`npm install`<br>`cd ..` | `(cd frontend && npm install)` |
 
-Replace `your-password` with your MySQL root password. See [About .env](#about-env) for special
-characters and other settings.
+**Copy `.env.example` to `.env` and fill in your own values** (step 2, then open `.env` in any
+text editor). For the website you only need `DB_PASSWORD`, your MySQL root password.
+`SEC_USER_AGENT` is only needed to run the pipeline. See [About .env](#about-env) for details.
 
 ### Every time: start it
 
@@ -112,17 +114,19 @@ Stop either one with **Ctrl+C**.
 
 ### About .env
 
-`.env` lives in the repo folder and is never committed.
+`.env` lives in the repo folder and is never committed. `.env.example` (committed) lists every
+setting with a placeholder and a one-line explanation.
 
 - `DB_PASSWORD`: your MySQL root password. If it contains `#`, spaces or quotes, wrap it in
   single quotes: `DB_PASSWORD='p@ss#word'`.
-- On Windows, don't create it with `echo ... > .env`: Windows PowerShell 5.1 writes UTF-16, and
-  Python then fails with `UnicodeDecodeError`. Use the `Set-Content` line above, or a text editor
-  saved as UTF-8.
-- `SEC_USER_AGENT=Your Name your.email@northeastern.edu`: only needed to load real data. The SEC
-  requires a name and email on every request.
-- Optional: `PIPELINE_START_DATE=2015-01-01` (earliest date for filings, prices and events) and
-  `DATABASE_URL=...` (use a different database instead of the local MySQL one).
+- `SEC_USER_AGENT=Your Name your.email@northeastern.edu`: only needed to run the pipeline. The
+  SEC requires a name and email on every request.
+- Optional, commented out in `.env.example`: `PIPELINE_START_DATE` (earliest date for filings,
+  prices and events; default 2015-01-01) and `DATABASE_URL` (use a different database instead of
+  the local MySQL one).
+- On Windows, don't create `.env` with `echo ... > .env`: Windows PowerShell 5.1 writes UTF-16,
+  and Python then fails with `UnicodeDecodeError`. Copy `.env.example` instead, and save it as
+  UTF-8 if your editor asks.
 
 The Windows commands call `.\venv\Scripts\python.exe` directly, so you don't need to activate the
 venv (PowerShell often blocks `Activate.ps1`). PyCharm users can keep their own run
@@ -141,6 +145,7 @@ configurations in `.run/`; that folder is ignored by git.
 | `pipeline/` | Data loaders for SEC EDGAR, openFDA, ClinicalTrials.gov, Yahoo Finance and events |
 | `scripts/` | Older helper scripts that nothing else depends on |
 | `sql/` | Test data, calculations, all queries and the tests, run in order 01 → 04 |
+| `.env.example` | Every setting `.env` can hold, with placeholders: copy it to `.env` |
 | `.gitignore` | Files git ignores: `.env`, `venv/`, `node_modules/`, `.run/` and caches |
 | `README.md` | This file |
 | `database.py` | Database connection (reads `DB_PASSWORD` or `DATABASE_URL` from `.env`) |
