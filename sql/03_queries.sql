@@ -1,10 +1,16 @@
 -- =============================================================
 -- 03_queries.sql
 -- Every question our database answers.
--- Run after 02_calculations.sql. Most queries build on the
--- event_returns view; Query 1 shows the full price math by hand.
--- Queries 7-12 also use the backend-only event_windows view
--- (5-day returns), created by:  python -m backend.setup_views
+-- Run after 02_calculations.sql.
+--
+-- Most queries read from the event_returns view and the
+-- window_return function in sql/02_calculations.sql, which compute
+-- each event's stock and XBI returns from adjusted closing prices.
+-- The same file has a stored procedure, compute_abnormal_returns,
+-- that returns every event's abnormal return in one call and flags
+-- any event with a missing price. Query 1 shows the full price math
+-- by hand. Queries 7 and 10 also use the backend-only event_windows
+-- view (5-day returns), created by:  python -m backend.setup_views
 --
 -- Each query starts with the same header:
 --   -- QUERY N
