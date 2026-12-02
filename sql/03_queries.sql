@@ -13,6 +13,10 @@
 --   -- graded: yes | no
 -- Only "graded: yes" queries go in the queries PDF.
 --
+-- "Expected with test data" comments show results on the small fake
+-- dataset in sql/01_test_data.sql (used by sql/04_tests.sql).
+-- Results on the real data are in group21_queries_and_output.pdf.
+--
 -- "Abnormal return" = the stock's move minus XBI's move over the
 -- event's window: the part of the move caused by the company's own
 -- news. The window is 1 trading day for trial readouts and 2 for
